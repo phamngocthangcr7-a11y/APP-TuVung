@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import EntryDialog from './EntryDialog';
 import { buildStudyQueue, getDeckProgress } from '../utils/srs';
 import { readStudyDecks, STUDY_DECKS_KEY } from '../utils/storage';
-import { cardError, wordKey } from '../utils/cardEntry';
+import { studyCardError, wordKey } from '../utils/cardEntry';
 
 const fields = ['word', 'meaning', 'example', 'exampleTranslation', 'partOfSpeech', 'pronunciation'];
 
@@ -61,7 +61,7 @@ export default function StudyDecks({ decks, words, progress, onCreate, onStudy, 
       if (getNotebookAccount() !== account) return;
       if (data.format !== 'vocab-toeic-deck-1' || typeof data.title !== 'string' ||
           !data.title.trim() || !Array.isArray(data.cards) || !data.cards.length ||
-          data.cards.some(card => !card || fields.some(f => card[f] != null && typeof card[f] !== 'string') || cardError(card))) {
+          data.cards.some(card => !card || fields.some(f => card[f] != null && typeof card[f] !== 'string') || studyCardError(card))) {
         throw Error('Tệp bộ học không hợp lệ hoặc có thẻ thiếu nội dung.');
       }
       onCreate(data.title.trim().slice(0, 80), data.cards, true);
@@ -96,9 +96,9 @@ export default function StudyDecks({ decks, words, progress, onCreate, onStudy, 
         <label>Tìm từ<input type="search" value={query} onChange={event => setQuery(event.target.value)}/></label>
         <div className="max-h-44 overflow-auto">
           {visible.map(word => <div className="flex items-center gap-2 py-1" key={word.id}>
-            <input id={'deck-' + word.id} type="checkbox" className="!w-auto" disabled={!!cardError(word)} checked={selected.includes(word.id)}
+            <input id={'deck-' + word.id} type="checkbox" className="!w-auto" disabled={!!studyCardError(word)} checked={selected.includes(word.id)}
               onChange={event => setSelected(prev => event.target.checked ? [...prev, word.id] : prev.filter(id => id !== word.id))}/>
-            <label htmlFor={'deck-' + word.id}>{word.word}{cardError(word) ? ' · cần bổ sung nội dung trong sổ' : ''}</label>
+            <label htmlFor={'deck-' + word.id}>{word.word}{studyCardError(word) ? ' · cần bổ sung nội dung trong sổ' : ''}</label>
           </div>)}
         </div>
         <button className="entry-primary" disabled={!title.trim() || !selected.length}>Lưu bộ học ({selected.length} từ)</button>

@@ -58,11 +58,12 @@ test('offers alternate senses and saves the chosen addition with the original', 
   expect(save.mock.calls[0][0][0].meaning).toBe('tạo ra; nông sản, rau củ quả');
 });
 
-test('asks the learner to resolve or confirm a meaning mismatch before saving', () => {
+test('allows saving a differing meaning and lets the learner explicitly replace it', () => {
   const save = jest.fn();
   act(() => root.render(<BatchImportModal isOpen onClose={() => {}} onBatchSave={save}/>));
   setValue(host.querySelector('textarea'), 'practical: mặt trời');
-  expect(button('Lưu thẻ').disabled).toBe(true);
+  expect(button('Lưu 1 thẻ').disabled).toBe(false);
+  expect(button('Gợi ý xem lại 1')).toBeDefined();
   act(() => Simulate.click(button('Dùng nghĩa này')));
   expect(button('Lưu 1 thẻ').disabled).toBe(false);
   act(() => Simulate.click(button('Lưu 1 thẻ')));
@@ -125,11 +126,33 @@ test('accounts for every row once and lets a learner accept an individual meanin
   const filters = Object.fromEntries([...host.querySelectorAll('[data-group]')].map(item =>
     [item.dataset.group, Number(item.querySelector('strong').textContent)]));
   expect(filters).toEqual({ ready: 1, missing: 1, review: 1, duplicate: 1 });
-  act(() => Simulate.click(button('Cần đối chiếu 1')));
+  act(() => Simulate.click(button('Gợi ý xem lại 1')));
   expect(host.querySelectorAll('.batch-preview details')).toHaveLength(1);
   act(() => Simulate.click(button('Giữ nội dung dòng này')));
   expect(button('Lưu 2 thẻ').disabled).toBe(false);
   act(() => Simulate.click(button('Lưu 2 thẻ')));
   expect(save.mock.calls[0][0].map(card => card.word)).toEqual(['preorder', 'practical']);
   expect(save.mock.calls[0][0][1]).not.toHaveProperty('reviewAccepted');
+  expect(save.mock.calls[0][0][1].meaning).toBe('mặt trời; thực tế');
+});
+
+
+test('saves a 178-line list even if examples are missing and merges three duplicate rows', () => {
+  const save = jest.fn();
+  act(() => root.render(<BatchImportModal isOpen onClose={() => {}} onBatchSave={save}/>));
+  const lines = ['Putting on: đang mặc', 'Is polishing: đang đánh bóng', 'Charge: sạc pin, chả phí',
+    ...Array.from({ length: 172 }, (_, index) => 'training phrase ' + index + ': nghĩa đã nhập'),
+    'putting on: đang đeo', 'is polishing: đang lau bóng', 'training phrase 0: nghĩa bổ sung'];
+  expect(lines).toHaveLength(178);
+  setValue(host.querySelector('textarea'), lines.join('\n'));
+  expect(button('Lưu 175 thẻ').disabled).toBe(false);
+  act(() => Simulate.click(button('Lưu 175 thẻ')));
+  const cards = save.mock.calls[0][0];
+  expect(cards).toHaveLength(175);
+  expect(cards.find(card => card.word === 'Putting on').example).toMatch(/putting on his jacket/);
+  expect(cards.find(card => card.word === 'Is polishing').exampleTranslation).toMatch(/lau bóng/);
+  expect(cards.find(card => card.word === 'Charge').meaning).toBe('sạc pin, trả phí');
+  expect(cards.find(card => card.word === 'training phrase 0').meaning).toBe('nghĩa đã nhập; nghĩa bổ sung');
+  expect(cards.find(card => card.word === 'training phrase 1').example).toBe('');
+  expect(getBatchDraft()).toBe('');
 });

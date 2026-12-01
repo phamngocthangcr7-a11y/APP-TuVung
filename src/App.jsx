@@ -1,5 +1,5 @@
 import { getNotebookAccount, notebookStorage } from './utils/notebookStorage';
-import { cardError, completeBatchCard, wordKey } from './utils/cardEntry';
+import { completeBatchCard, studyCardError, wordKey } from './utils/cardEntry';
 import StudyDecks, { saveStudyDeck } from './components/StudyDecks';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Navbar from './components/Navbar';
@@ -147,7 +147,7 @@ export default function App({ accountBar, isAccountNotebook = false }) {
       const saved = existing.get(wordKey(word.word));
       return { saved, card: completeBatchCard(saved, word) };
     });
-    if (planned.some(item => cardError(item.card))) throw new Error('Có thẻ vừa thay đổi hoặc thiếu nội dung. Hãy kiểm tra lại.');
+    if (planned.some(item => studyCardError(item.card))) throw new Error('Có thẻ vừa thay đổi hoặc thiếu nội dung. Hãy kiểm tra lại.');
 
     const newWords = planned.filter(({ saved }) => !saved).map(({ card }) => card);
     const created = newWords.length ? addBatchCustomWords(newWords) : [];

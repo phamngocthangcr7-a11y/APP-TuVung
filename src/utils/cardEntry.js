@@ -86,12 +86,19 @@ export async function lookupBatchCard(card, signal) {
   const local = fillMissing(card, localSuggestion(card.word));
   if (!cardError(local) && reviewBatchCard(local).known) return local;
   const reference = await lookupEnglishWord(card.word, signal, { example: local.example, skipPronunciation: true });
-  return { ...fillMissing(local, { ...reference, pronunciation: reference.phonetic }), reference };
+  const meaning = wordKey(reference.meaning) === wordKey(card.word) ? '' : reference.meaning;
+  return { ...fillMissing(local, { ...reference, meaning, pronunciation: reference.phonetic }), reference };
+}
+
+export function studyCardError(card) {
+  if (!/[a-z]/i.test(card.word)) return 'Nhập từ hoặc cụm từ tiếng Anh.';
+  if (!card.meaning?.trim() || /^\(Từ mới(?: chưa dịch)?\)$/i.test(card.meaning.trim())) return 'Bổ sung nghĩa tiếng Việt.';
+  return '';
 }
 
 export function cardError(card) {
-  if (!/[a-z]/i.test(card.word)) return 'Nhập từ hoặc cụm từ tiếng Anh.';
-  if (!card.meaning?.trim() || /^\(Từ mới(?: chưa dịch)?\)$/i.test(card.meaning.trim())) return 'Bổ sung nghĩa tiếng Việt.';
+  const required = studyCardError(card);
+  if (required) return required;
   if (!card.example?.trim()) return 'Bổ sung câu ví dụ tiếng Anh.';
   if (!card.exampleTranslation?.trim()) return 'Bổ sung bản dịch của câu ví dụ.';
   if (isBadTemplateSentence(card.example, card.exampleTranslation)) return 'Thay câu mẫu cũ bằng một ví dụ theo ngữ cảnh.';
@@ -101,14 +108,25 @@ export function cardError(card) {
 export function completeBatchCard(saved, incoming) {
   if (!saved) return incoming;
   if (!cardError(saved)) return saved;
-  const combined = fillMissing(saved, incoming);
+  const combined = fillMissing(studyCardError(saved) ? { ...saved, meaning: '' } : saved, incoming);
   if (cardError(combined) && !cardError(incoming)) {
-    // Use a complete sentence and translation together if the old pair cannot be filled.
-    return { ...combined, meaning: cardError({ ...incoming, meaning: combined.meaning })
-      ? incoming.meaning : combined.meaning, example: incoming.example,
-      exampleTranslation: incoming.exampleTranslation };
+    // Keep a sentence and its translation together when replacing an incomplete pair.
+    return { ...combined, example: incoming.example, exampleTranslation: incoming.exampleTranslation };
   }
   return combined;
+}
+
+export function mergeBatchRows(first, next) {
+  const merged = fillMissing(studyCardError(first) ? { ...first, meaning: '' } : first, next);
+  const existing = new Set(meaningParts(merged.meaning));
+  const extra = studyCardError(next) ? [] : next.meaning.split(/[,;/]/)
+    .map(part => part.trim()).filter(part => part && !existing.has(wordKey(part)));
+  if (extra.length) merged.meaning = [merged.meaning, extra.join(', ')].filter(Boolean).join('; ');
+  if (cardError(merged) && !cardError(next)) {
+    merged.example = next.example;
+    merged.exampleTranslation = next.exampleTranslation;
+  }
+  return merged;
 }
 
 const hasVietnamese = token => /[\u0300-\u0303\u0306\u0309\u031b\u0323đĐ]/u.test(token.normalize('NFD'));
@@ -162,10 +180,11 @@ export function parseBatch(text) {
     const knownMeaning = { nevertheless: /^mặc dù$/i, rarely: /^hiến khi$/i,
       troubleshoot: /sữa lỗi/i, portable: /^đi động/i }[key];
     const correctedMeaning = knownMeaning instanceof RegExp && knownMeaning.test(meaning);
+    const fixedMeaning = key === 'charge' ? meaning.replace(/chả phí/giu, 'trả phí') : meaning;
     return fillMissing({
-      word: corrected, meaning: correctedMeaning ? '' : meaning, example, exampleTranslation, partOfSpeech, pronunciation,
+      word: corrected, meaning: correctedMeaning ? '' : fixedMeaning, example, exampleTranslation, partOfSpeech, pronunciation,
       originalWord: corrected !== word ? word : '',
-      originalMeaning: correctedMeaning ? meaning : ''
+      originalMeaning: correctedMeaning || fixedMeaning !== meaning ? meaning : ''
     }, localSuggestion(corrected));
   });
 }

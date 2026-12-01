@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Trash2 } from 'lucide-react';
 import EntryDialog from './EntryDialog';
-import { cardError, completeBatchCard, parseBatch, lookupBatchCard, localSuggestion, fillMissing, meaningParts, reviewBatchCard, wordKey } from '../utils/cardEntry';
+import { cardError, completeBatchCard, parseBatch, lookupBatchCard, localSuggestion, fillMissing, meaningParts, mergeBatchRows, reviewBatchCard, studyCardError, wordKey } from '../utils/cardEntry';
 import { getBatchDraft, saveBatchDraft, clearBatchDraft, getBatchHistory, saveBatchHistory } from '../utils/storage';
 import { getTodayDateString } from '../utils/srs';
 
-const duplicateMessage = 'Trùng với dòng phía trên.';
-const groupLabels = { ready: 'Lưu được', missing: 'Thiếu nội dung', review: 'Cần đối chiếu', duplicate: 'Dòng trùng' };
+const duplicateMessage = 'Sẽ gộp vào dòng cùng từ khi lưu.';
+const groupLabels = { ready: 'Sẵn sàng', missing: 'Thiếu từ hoặc nghĩa', review: 'Gợi ý xem lại', duplicate: 'Dòng trùng sẽ gộp' };
 const sample = '- practical : thiết thực, thực tế\n- portable : dễ mang theo';
 const labels = { word: 'Từ tiếng Anh', meaning: 'Nghĩa tiếng Việt', example: 'Câu ví dụ tiếng Anh', exampleTranslation: 'Bản dịch câu ví dụ' };
 export default function BatchImportModal({ isOpen, onClose, onBatchSave, existingWords = [], decks = [] }) {
@@ -14,7 +14,6 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
   const [rows, setRows] = useState(() => parseBatch(text));
   const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
-  const [reviewConfirmed, setReviewConfirmed] = useState(false);
   const [destination, setDestination] = useState('personal');
   const [deckId, setDeckId] = useState('');
   const [filter, setFilter] = useState('all');
@@ -32,17 +31,25 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
     clearTimeout(autoLookup.current);
   }, []);
   const known = useMemo(() => new Map(existingWords.map(item => [wordKey(item.word), item])), [existingWords]);
-  const problems = useMemo(() => {
-    const seen = new Set();
-    return rows.map(row => {
+  const plan = useMemo(() => {
+    const firstByWord = new Map();
+    const uniqueRows = [...rows];
+    const duplicates = rows.map((row, index) => {
       const key = wordKey(row.word);
-      const saved = known.get(key);
-      const issue = seen.has(key) ? duplicateMessage
-        : cardError(completeBatchCard(saved, row));
-      seen.add(key);
-      return issue;
+      if (!key) return false;
+      const first = firstByWord.get(key);
+      if (first === undefined) {
+        firstByWord.set(key, index);
+        return false;
+      }
+      uniqueRows[first] = mergeBatchRows(uniqueRows[first], row);
+      return true;
     });
+    const cards = uniqueRows.map(row => completeBatchCard(known.get(wordKey(row.word)), row));
+    const problems = cards.map((card, index) => duplicates[index] ? duplicateMessage : studyCardError(card));
+    return { cards, problems };
   }, [rows, known]);
+  const { cards, problems } = plan;
   const reviews = useMemo(() => rows.map(reviewBatchCard), [rows]);
   const needsReview = reviews.map((review, index) => {
     const saved = known.get(wordKey(rows[index].word));
@@ -51,13 +58,13 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
   const groups = rows.map((row, index) => {
     if (problems[index] === duplicateMessage) return 'duplicate';
     if (problems[index]) return 'missing';
-    if (needsReview[index] && !reviewConfirmed && !row.reviewAccepted) return 'review';
+    if (needsReview[index] && !row.reviewAccepted) return 'review';
     return 'ready';
   });
   const counts = { ready: 0, missing: 0, review: 0, duplicate: 0 };
   groups.forEach(group => counts[group]++);
-  const ready = counts.ready;
-  const canConfirmReview = counts.review > 0 || reviewConfirmed;
+  const ready = counts.ready + counts.review;
+  const withoutExamples = cards.filter((card, index) => !problems[index] && cardError(card)).length;
   const validDestination = destination === 'new' ? Boolean(deckTitle.trim())
     : destination === 'existing' ? decks.some(deck => deck.id === deckId) : true;
   const needsLookup = (row, automatic) => {
@@ -82,7 +89,6 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
     saveBatchDraft(value);
     setError('');
     setSavedMessage('');
-    setReviewConfirmed(false);
     if (parsed.some(row => needsLookup(row, true))) {
       autoLookup.current = setTimeout(() => lookup(parsed, true), 900);
     }
@@ -96,7 +102,6 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
     saveBatchDraft(serialized);
   };
   const patchRow = (index, update) => {
-    setReviewConfirmed(false);
     const target = rows[index];
     updateRows(rowsRef.current.map(item => item === target ? { ...update(item), reviewAccepted: false } : item));
   };
@@ -163,12 +168,12 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
     }));
     updateRows(rowsRef.current.map(row => replacements.has(row)
       ? { ...row, originalMeaning: row.originalMeaning || row.meaning, meaning: replacements.get(row) } : row));
-    setReviewConfirmed(false);
   };
   const save = study => {
     if (!ready || !validDestination) return;
-    const selected = new Set(rows.filter((_, index) => groups[index] === 'ready'));
-    const words = [...selected].map(({ originalWord, originalMeaning, reference, reviewAccepted, ...row }) => ({
+    const selected = cards.filter((_, index) => !problems[index]);
+    const selectedKeys = new Set(selected.map(card => wordKey(card.word)));
+    const words = selected.map(({ originalWord, originalMeaning, reference, reviewAccepted, ...row }) => ({
       ...row, addedDate: date || getTodayDateString(), tags: [tag.trim() || 'Nạp hàng ngày']
     }));
     try {
@@ -179,7 +184,7 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
         setDeckId(savedDeckId);
       }
       saveBatchHistory(words.map(word => Object.keys(labels).map(key => word[key] || '').join('\t')).join('\n'), words);
-      const remaining = rowsRef.current.filter(row => !selected.has(row));
+      const remaining = rowsRef.current.filter(row => !selectedKeys.has(wordKey(row.word)));
       if (remaining.length) {
         updateRows(remaining);
         setSavedMessage(`Đã lưu ${words.length} thẻ. Còn ${remaining.length} thẻ trong bản nháp.`);
@@ -209,7 +214,7 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
         </select></label>}
         {destination === 'new' && <label>Tên bộ học mới<input maxLength={80} value={deckTitle} onChange={e => setDeckTitle(e.target.value)}/></label>}
         {destination !== 'personal' && <p className="entry-hint">Từ mới cũng xuất hiện trong Bộ của tôi.</p>}
-        <div className="entry-actions"><strong>{rows.length} thẻ đã nhập</strong>
+        <div className="entry-actions"><strong>{ready} từ có thể lưu · {rows.length} dòng đã nhập</strong>
         {rows.some(item => needsLookup(item, false)) && <button type="button" disabled={!!progress} className="entry-secondary" onClick={() => lookup()}><Search size={16}/>Tra từ điển</button>}
         {progress && <button type="button" className="entry-secondary" onClick={stopLookup}>Dừng tra cứu</button>}</div>
         {progress && <p role="status" className="entry-status">{progress}. Bạn có thể lưu các thẻ đã sẵn sàng.</p>}
@@ -221,12 +226,15 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
         {(filter === 'all' || filter === 'review') && groups.some((group, i) => group === 'review' &&
           !reviews[i].spellings.length && (reviews[i].different || reviews[i].viSpelling)) &&
           <button type="button" className="entry-secondary" onClick={applySuggestedMeanings}>Dùng nghĩa gợi ý cho các dòng lệch nghĩa</button>}
+        {!!withoutExamples && <p className="entry-hint">{withoutExamples} từ có thể lưu và bổ sung câu ví dụ hoặc bản dịch sau.</p>}
+        {!!counts.review && <p className="entry-hint">Nhóm gợi ý vẫn lưu được. App giữ nghĩa bạn đã nhập cho tới khi bạn chọn sửa.</p>}
         {filter !== 'all' && counts[filter] === 0 && <p className="entry-hint">Nhóm này hiện không có thẻ.</p>}
         <div className="entry-preview batch-preview">{rows.map((row, index) => {
           if (filter !== 'all' && filter !== groups[index]) return null;
           const review = reviews[index];
           const existing = known.get(wordKey(row.word));
           const saved = Boolean(existing && !cardError(existing));
+          const exampleNote = !problems[index] && cardError(cards[index]) ? 'Có thể thêm ví dụ sau' : '';
           const note = needsReview[index] && groups[index] === 'ready' ? 'Đã đối chiếu'
             : review.spellings.length ? 'Kiểm tra chính tả' : review.different || review.viSpelling
             ? 'Đối chiếu nghĩa' : row.originalWord || row.originalMeaning ? 'Đã gợi ý sửa'
@@ -235,7 +243,7 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
           return <details className="entry-row" key={index}>
             <summary><span>{index + 1}. {row.word || '(Chưa có từ)'}</span>
               <small className={groups[index] !== 'ready' ? 'entry-error' : ''}>
-                {saved && !problems[index] ? 'Dùng thẻ đã lưu' : [problems[index], note].filter(Boolean).join(' · ') || 'Đủ nội dung'}
+                {saved && !problems[index] ? 'Dùng thẻ đã lưu' : [problems[index], note, exampleNote].filter(Boolean).join(' · ') || 'Đủ nội dung'}
               </small></summary>
             <div className="entry-details">
               {Object.entries(labels).map(([field, label]) => <label key={field}>{label}<input readOnly={saved} value={(saved ? existing[field] : row[field]) || ''}
@@ -265,15 +273,13 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
             </div>
           </details>;
         })}</div>
-        {canConfirmReview && <label className="entry-confirm"><input type="checkbox" checked={reviewConfirmed}
-          onChange={e => setReviewConfirmed(e.target.checked)}/>Tôi đã kiểm tra và muốn giữ nguyên toàn bộ nhóm Cần đối chiếu.</label>}
         <div className="entry-split"><label>Nhãn chung<input value={tag} onChange={e => setTag(e.target.value)}/></label><label>Ngày thêm<input type="date" value={date} onChange={e => setDate(e.target.value)}/></label></div>
       </>}
     </fieldset>
     {savedMessage && <p className="entry-status" role="status">{savedMessage}</p>}
     {error && <p role="alert" className="entry-error">{error}</p>}</div>
     <footer className="entry-footer">
-      {!!rows.length && !!(rows.length - ready) && <p className="entry-hint">Sau khi lưu, {rows.length - ready} thẻ còn lại sẽ ở bản nháp.</p>}
+      {counts.missing > 0 && <p className="entry-hint">{counts.missing} dòng thiếu từ hoặc nghĩa sẽ ở bản nháp.</p>}
       <button className="entry-secondary" onClick={() => save(false)} disabled={!ready || !validDestination}>{ready ? `Lưu ${ready} thẻ` : 'Lưu thẻ'}</button>
       <button className="entry-primary" disabled={!ready || !validDestination} onClick={() => save(true)}>Lưu và học ngay</button>
     </footer>

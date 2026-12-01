@@ -24,6 +24,13 @@ const entries = [
   ['shuttle', 'xe đưa đón, đưa đón', '', 'A shuttle runs between the hotel and the airport.', 'Có xe đưa đón chạy giữa khách sạn và sân bay.'],
   ['the invoice', 'hóa đơn', 'noun', 'Please attach the invoice to your email.', 'Vui lòng đính kèm hóa đơn vào email của bạn.'],
   ['batteries', 'pin, ắc quy', 'noun', 'The remote control needs two batteries.', 'Điều khiển từ xa cần hai viên pin.'],
+  ['putting on', 'đang mặc, đang đeo', 'verb', 'The man is putting on his jacket before going outside.', 'Người đàn ông đang mặc áo khoác trước khi ra ngoài.'],
+  ['is polishing', 'đang đánh bóng, đang lau bóng', 'verb', 'She is polishing the glass counter before the shop opens.', 'Cô ấy đang lau bóng mặt quầy kính trước khi cửa hàng mở cửa.'],
+  ['recreation office', 'văn phòng phụ trách hoạt động giải trí', 'noun', 'You can book a tennis court at the recreation office.', 'Bạn có thể đặt sân tennis tại văn phòng phụ trách hoạt động giải trí.'],
+  ['pollutant', 'chất gây ô nhiễm', 'noun', 'The factory installed a filter to remove an air pollutant.', 'Nhà máy đã lắp bộ lọc để loại bỏ một chất gây ô nhiễm không khí.'],
+  ['allergen', 'tác nhân gây dị ứng, chất gây dị ứng', 'noun', 'The label lists each allergen that may be present.', 'Nhãn ghi rõ từng chất gây dị ứng có thể có trong sản phẩm.'],
+  ['fabric', 'vải, chất liệu vải', 'noun', 'The chairs are covered in a durable fabric.', 'Những chiếc ghế được bọc bằng một loại vải bền.'],
+  ['charge', 'sạc pin, tính phí, thu phí', '', 'The hotel will charge a small fee for parking.', 'Khách sạn sẽ thu một khoản phí nhỏ để đỗ xe.'],
   ['portable', 'di động, dễ mang theo', 'adj', 'Take a portable charger with you on the trip.', 'Hãy mang theo một bộ sạc di động trong chuyến đi.']
 ];
 
