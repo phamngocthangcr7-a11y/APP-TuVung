@@ -17,6 +17,7 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
   const [destination, setDestination] = useState('personal');
   const [deckId, setDeckId] = useState('');
   const [filter, setFilter] = useState('all');
+  const [showDetails, setShowDetails] = useState(false);
   const [savedMessage, setSavedMessage] = useState('');
   const rowsRef = useRef(rows);
   const [deckTitle, setDeckTitle] = useState('');
@@ -121,7 +122,8 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
   const lookup = async (source = rowsRef.current, automatic = false) => {
     stopLookup();
     setError('');
-    const pending = source.filter(row => needsLookup(row, automatic));
+    const pending = source.filter(row => needsLookup(row, automatic))
+      .sort((a, b) => Number(Boolean(a.meaning)) - Number(Boolean(b.meaning)));
     if (!pending.length) return;
     const controller = new AbortController();
     request.current = controller;
@@ -200,8 +202,8 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
   return <EntryDialog title="Nhập nhiều thẻ từ" onClose={onClose} wide>
     <div className="entry-body batch-import"><fieldset>
       <label>Danh sách từ<textarea autoFocus rows={4} value={text} onChange={event => updateText(event.target.value)} placeholder={sample}/></label>
-      <p className="entry-hint">Dán mỗi dòng một từ tiếng Anh hoặc theo mẫu từ : nghĩa. Ứng dụng tự tra nghĩa và ví dụ song ngữ. Mở từng thẻ để xem gợi ý.</p>
-      {history?.length > 0 && <label>Lần nhập trước<select defaultValue="" onChange={e => { if (e.target.value) updateText(history.find(item => item.id === e.target.value).text); e.target.value = ''; }}><option value="">Chọn danh sách đã lưu</option>
+      <p className="entry-hint">Mỗi dòng một từ hoặc một cặp từ và nghĩa. App tự tra những từ còn thiếu.</p>
+      {!rows.length && history?.length > 0 && <label>Lần nhập trước<select defaultValue="" onChange={e => { if (e.target.value) updateText(history.find(item => item.id === e.target.value).text); e.target.value = ''; }}><option value="">Chọn danh sách đã lưu</option>
         {history.map(item => <option key={item.id} value={item.id}>{item.dateStr} · {item.count} từ</option>)}</select></label>}
       {rows.length > 0 && <>
         <label>Lưu vào<select value={destination} onChange={e => setDestination(e.target.value)}>
@@ -214,7 +216,12 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
         </select></label>}
         {destination === 'new' && <label>Tên bộ học mới<input maxLength={80} value={deckTitle} onChange={e => setDeckTitle(e.target.value)}/></label>}
         {destination !== 'personal' && <p className="entry-hint">Từ mới cũng xuất hiện trong Bộ của tôi.</p>}
-        <div className="entry-actions"><strong>{ready} từ có thể lưu · {rows.length} dòng đã nhập</strong>
+        <p role="status"><strong>{ready} từ có thể lưu ngay.</strong> {counts.duplicate > 0 && `Đã gộp ${counts.duplicate} dòng trùng.`}</p>
+        {progress && counts.missing > 0 && <p className="entry-hint">Đang tra nghĩa cho các từ còn thiếu…</p>}
+        <button type="button" className="entry-secondary" aria-expanded={showDetails} onClick={() => setShowDetails(!showDetails)}>
+          {showDetails ? 'Thu gọn chi tiết' : 'Xem và chỉnh sửa chi tiết'}
+        </button>
+        {showDetails && <><div className="entry-actions">
         {rows.some(item => needsLookup(item, false)) && <button type="button" disabled={!!progress} className="entry-secondary" onClick={() => lookup()}><Search size={16}/>Tra từ điển</button>}
         {progress && <button type="button" className="entry-secondary" onClick={stopLookup}>Dừng tra cứu</button>}</div>
         {progress && <p role="status" className="entry-status">{progress}. Bạn có thể lưu các thẻ đã sẵn sàng.</p>}
@@ -274,6 +281,7 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
           </details>;
         })}</div>
         <div className="entry-split"><label>Nhãn chung<input value={tag} onChange={e => setTag(e.target.value)}/></label><label>Ngày thêm<input type="date" value={date} onChange={e => setDate(e.target.value)}/></label></div>
+        </>}
       </>}
     </fieldset>
     {savedMessage && <p className="entry-status" role="status">{savedMessage}</p>}

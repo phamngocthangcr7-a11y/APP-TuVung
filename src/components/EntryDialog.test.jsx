@@ -51,6 +51,7 @@ test('offers alternate senses and saves the chosen addition with the original', 
   const save = jest.fn();
   act(() => root.render(<BatchImportModal isOpen onClose={() => {}} onBatchSave={save}/>));
   setValue(host.querySelector('textarea'), 'produce: tạo ra');
+  act(() => Simulate.click(button('Xem và chỉnh sửa chi tiết')));
   const alternative = [...host.querySelectorAll('.entry-review li')].find(li => li.textContent.includes('nông sản'));
   const add = [...alternative.querySelectorAll('button')].find(el => el.textContent === 'Thêm nghĩa');
   act(() => Simulate.click(add));
@@ -63,6 +64,7 @@ test('allows saving a differing meaning and lets the learner explicitly replace 
   act(() => root.render(<BatchImportModal isOpen onClose={() => {}} onBatchSave={save}/>));
   setValue(host.querySelector('textarea'), 'practical: mặt trời');
   expect(button('Lưu 1 thẻ').disabled).toBe(false);
+  act(() => Simulate.click(button('Xem và chỉnh sửa chi tiết')));
   expect(button('Gợi ý xem lại 1')).toBeDefined();
   act(() => Simulate.click(button('Dùng nghĩa này')));
   expect(button('Lưu 1 thẻ').disabled).toBe(false);
@@ -123,6 +125,7 @@ test('accounts for every row once and lets a learner accept an individual meanin
   const save = jest.fn();
   act(() => root.render(<BatchImportModal isOpen onClose={() => {}} onBatchSave={save}/>));
   setValue(host.querySelector('textarea'), 'preorder\nzzzzunknown\npractical: mặt trời\npractical: thực tế');
+  act(() => Simulate.click(button('Xem và chỉnh sửa chi tiết')));
   const filters = Object.fromEntries([...host.querySelectorAll('[data-group]')].map(item =>
     [item.dataset.group, Number(item.querySelector('strong').textContent)]));
   expect(filters).toEqual({ ready: 1, missing: 1, review: 1, duplicate: 1 });
@@ -146,6 +149,7 @@ test('saves a 178-line list even if examples are missing and merges three duplic
   expect(lines).toHaveLength(178);
   setValue(host.querySelector('textarea'), lines.join('\n'));
   expect(button('Lưu 175 thẻ').disabled).toBe(false);
+  expect(host.querySelector('.batch-preview')).toBeNull();
   act(() => Simulate.click(button('Lưu 175 thẻ')));
   const cards = save.mock.calls[0][0];
   expect(cards).toHaveLength(175);
