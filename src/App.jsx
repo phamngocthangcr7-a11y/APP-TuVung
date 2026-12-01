@@ -142,6 +142,19 @@ export default function App({ accountBar, isAccountNotebook = false }) {
     const targetDeck = target?.id && readStudyDecks().find(deck => deck.id === target.id);
     if (target?.id && !targetDeck) throw new Error('Bộ học đã thay đổi. Chọn lại bộ rồi thử lưu.');
 
+    if (target) {
+      const title = targetDeck?.title || target.title?.trim();
+      if (!title || batchList.some(studyCardError)) throw new Error('Hãy chọn bộ học và kiểm tra nội dung thẻ.');
+      const decks = saveStudyDeck(title, batchList, false, targetDeck?.id);
+      const deck = targetDeck ? decks.find(item => item.id === targetDeck.id) : decks[0];
+      setStudyDecks(decks);
+      if (action === 'study') {
+        const keys = new Set(batchList.map(word => wordKey(word.word)));
+        handleStartSmartCards(deck.words.filter(word => keys.has(wordKey(word.word)))
+          .map(word => ({ ...word, srs: srsProgress[word.id] || word.srs })), title);
+      }
+      return deck.id;
+    }
     const existing = new Map(getCustomWords().map(word => [wordKey(word.word), word]));
     const planned = batchList.map(word => {
       const saved = existing.get(wordKey(word.word));
@@ -159,17 +172,9 @@ export default function App({ accountBar, isAccountNotebook = false }) {
     });
     setCustomWords(getCustomWords());
 
-    const title = targetDeck?.title || target?.title || '';
-    let savedDeckId = targetDeck?.id;
-    if (title) {
-      const decks = saveStudyDeck(title, deckWords, false, savedDeckId);
-      setStudyDecks(decks);
-      savedDeckId = savedDeckId || decks[0].id;
-    }
     if (action === 'study') {
-      handleStartSmartCards(deckWords.map(word => ({ ...word, srs: srsProgress[word.id] || word.srs })), title);
+      handleStartSmartCards(deckWords.map(word => ({ ...word, srs: srsProgress[word.id] || word.srs })), '');
     }
-    return savedDeckId;
   };
 
   const handleDeepRecovery = useCallback(async () => {

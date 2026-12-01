@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { Simulate } from 'react-dom/test-utils';
 import WordModal from './WordModal';
 import BatchImportModal from './BatchImportModal';
-import { getBatchDraft } from '../utils/storage';
+import App from '../App';
+import { getBatchDraft, getCustomWords, readStudyDecks } from '../utils/storage';
 
 let host, root;
 beforeEach(() => {
@@ -18,7 +19,27 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); host.remove(); });
 
 const setValue = (field, value) => act(() => Simulate.change(field, { target: { value } }));
+const choosePersonal = () => setValue(host.querySelector('select option[value=personal]').parentElement, 'personal');
 const button = text => [...host.querySelectorAll('button')].find(element => element.textContent === text);
+
+test('private deck imports write only to the selected deck', () => {
+  act(() => root.render(<App/>));
+  const personal = getCustomWords();
+  const paste = text => {
+    act(() => Simulate.click(button('Nhập nhiều từ')));
+    setValue(host.querySelector('textarea'), text);
+    return host.querySelector('option[value=personal]').parentElement;
+  };
+  setValue(paste('practical: thiết thực'), 'new');
+  setValue(host.querySelector('input[maxlength="80"]'), 'Bài một');
+  act(() => Simulate.click(button('Lưu 1 thẻ')));
+  const [deck] = readStudyDecks();
+  setValue(paste('synthetic: nhân tạo'), 'existing');
+  setValue([...host.querySelectorAll('select')].find(select => [...select.options].some(option => option.value === deck.id)), deck.id);
+  act(() => Simulate.click(button('Lưu 1 thẻ')));
+  expect(readStudyDecks()[0].words.map(card => card.word)).toEqual(['practical', 'synthetic']);
+  expect(getCustomWords()).toEqual(personal);
+});
 
 test('fills and saves a reviewed single card without an external lookup', async () => {
   const save = jest.fn();
@@ -35,6 +56,7 @@ test('keeps incomplete batch entries editable and imports reviewed entries toget
   act(() => root.render(<BatchImportModal isOpen onClose={() => {}} onBatchSave={save} existingWords={[{ word: 'existing' }]}/>));
   const paste = host.querySelector('textarea');
   setValue(paste, 'existing\nabandon');
+  choosePersonal();
   expect(button('Lưu 1 thẻ').disabled).toBe(false);
   act(() => Simulate.click(button('Lưu 1 thẻ')));
   expect(save.mock.calls[0][0].map(word => word.word)).toEqual(['abandon']);
@@ -51,6 +73,7 @@ test('offers alternate senses and saves the chosen addition with the original', 
   const save = jest.fn();
   act(() => root.render(<BatchImportModal isOpen onClose={() => {}} onBatchSave={save}/>));
   setValue(host.querySelector('textarea'), 'produce: tạo ra');
+  choosePersonal();
   act(() => Simulate.click(button('Xem và chỉnh sửa chi tiết')));
   const alternative = [...host.querySelectorAll('.entry-review li')].find(li => li.textContent.includes('nông sản'));
   const add = [...alternative.querySelectorAll('button')].find(el => el.textContent === 'Thêm nghĩa');
@@ -63,6 +86,7 @@ test('allows saving a differing meaning and lets the learner explicitly replace 
   const save = jest.fn();
   act(() => root.render(<BatchImportModal isOpen onClose={() => {}} onBatchSave={save}/>));
   setValue(host.querySelector('textarea'), 'practical: mặt trời');
+  choosePersonal();
   expect(button('Lưu 1 thẻ').disabled).toBe(false);
   act(() => Simulate.click(button('Xem và chỉnh sửa chi tiết')));
   expect(button('Gợi ý xem lại 1')).toBeDefined();
@@ -85,6 +109,7 @@ test('automatically looks up a pasted English-only word', async () => {
     const save = jest.fn();
     act(() => root.render(<BatchImportModal isOpen onClose={() => {}} onBatchSave={save}/>));
     setValue(host.querySelector('textarea'), 'marshmallow');
+    choosePersonal();
     await act(async () => { jest.advanceTimersByTime(900); });
     expect(button('Lưu 1 thẻ').disabled).toBe(false);
     act(() => Simulate.click(button('Lưu 1 thẻ')));
@@ -107,6 +132,7 @@ test('lets the learner save into an existing or new study deck', () => {
   setValue(paste, 'preorder');
   const select = label => [...host.querySelectorAll('label')].find(item =>
     item.firstChild.textContent === label).querySelector('select');
+  expect(button('Lưu 1 thẻ').disabled).toBe(true);
   setValue(select('Lưu vào'), 'existing');
   expect(button('Lưu 1 thẻ').disabled).toBe(true);
   setValue(select('Chọn bộ học'), 'deck-1');
@@ -125,6 +151,7 @@ test('accounts for every row once and lets a learner accept an individual meanin
   const save = jest.fn();
   act(() => root.render(<BatchImportModal isOpen onClose={() => {}} onBatchSave={save}/>));
   setValue(host.querySelector('textarea'), 'preorder\nzzzzunknown\npractical: mặt trời\npractical: thực tế');
+  choosePersonal();
   act(() => Simulate.click(button('Xem và chỉnh sửa chi tiết')));
   const filters = Object.fromEntries([...host.querySelectorAll('[data-group]')].map(item =>
     [item.dataset.group, Number(item.querySelector('strong').textContent)]));
@@ -148,6 +175,7 @@ test('saves a 178-line list even if examples are missing and merges three duplic
     'putting on: đang đeo', 'is polishing: đang lau bóng', 'training phrase 0: nghĩa bổ sung'];
   expect(lines).toHaveLength(178);
   setValue(host.querySelector('textarea'), lines.join('\n'));
+  choosePersonal();
   expect(button('Lưu 175 thẻ').disabled).toBe(false);
   expect(host.querySelector('.batch-preview')).toBeNull();
   act(() => Simulate.click(button('Lưu 175 thẻ')));

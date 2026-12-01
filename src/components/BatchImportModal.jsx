@@ -14,7 +14,7 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
   const [rows, setRows] = useState(() => parseBatch(text));
   const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
-  const [destination, setDestination] = useState('personal');
+  const [destination, setDestination] = useState('');
   const [deckId, setDeckId] = useState('');
   const [filter, setFilter] = useState('all');
   const [showDetails, setShowDetails] = useState(false);
@@ -31,7 +31,11 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
     request.current?.abort();
     clearTimeout(autoLookup.current);
   }, []);
-  const known = useMemo(() => new Map(existingWords.map(item => [wordKey(item.word), item])), [existingWords]);
+  const known = useMemo(() => {
+    const words = destination === 'personal' ? existingWords
+      : destination === 'existing' ? decks.find(deck => deck.id === deckId)?.words || [] : [];
+    return new Map(words.map(item => [wordKey(item.word), item]));
+  }, [existingWords, destination, deckId, decks]);
   const plan = useMemo(() => {
     const firstByWord = new Map();
     const uniqueRows = [...rows];
@@ -67,7 +71,7 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
   const ready = counts.ready + counts.review;
   const withoutExamples = cards.filter((card, index) => !problems[index] && cardError(card)).length;
   const validDestination = destination === 'new' ? Boolean(deckTitle.trim())
-    : destination === 'existing' ? decks.some(deck => deck.id === deckId) : true;
+    : destination === 'existing' ? decks.some(deck => deck.id === deckId) : destination === 'personal';
   const needsLookup = (row, automatic) => {
     const existing = known.get(wordKey(row.word));
     if ((existing && !cardError(existing)) || (automatic && row.reference) || !/[a-z]/i.test(row.word)) return false;
@@ -207,6 +211,7 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
         {history.map(item => <option key={item.id} value={item.id}>{item.dateStr} · {item.count} từ</option>)}</select></label>}
       {rows.length > 0 && <>
         <label>Lưu vào<select value={destination} onChange={e => setDestination(e.target.value)}>
+          <option value="" disabled>Chọn bộ muốn lưu</option>
           <option value="personal">Bộ của tôi</option>
           <option value="existing" disabled={!decks.length}>Bộ học riêng có sẵn</option>
           <option value="new">Tạo bộ học riêng mới</option>
@@ -215,7 +220,6 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
           <option value="">Chọn một bộ</option>{decks.map(deck => <option key={deck.id} value={deck.id}>{deck.title}</option>)}
         </select></label>}
         {destination === 'new' && <label>Tên bộ học mới<input maxLength={80} value={deckTitle} onChange={e => setDeckTitle(e.target.value)}/></label>}
-        {destination !== 'personal' && <p className="entry-hint">Từ mới cũng xuất hiện trong Bộ của tôi.</p>}
         <p role="status"><strong>{ready} từ có thể lưu ngay.</strong> {counts.duplicate > 0 && `Đã gộp ${counts.duplicate} dòng trùng.`}</p>
         {progress && counts.missing > 0 && <p className="entry-hint">Đang tra nghĩa cho các từ còn thiếu…</p>}
         <button type="button" className="entry-secondary" aria-expanded={showDetails} onClick={() => setShowDetails(!showDetails)}>

@@ -19,7 +19,8 @@ export function saveStudyDeck(title, words, imported = false, existingId = null)
     const key = wordKey(word.word);
     if (existing && (existingIds.has(word.id) || existingNames.has(key))) continue;
     const card = Object.fromEntries(fields.map(field => [field, typeof word[field] === 'string' ? word[field].trim() : '']));
-    newCards.push({ ...card, id: imported ? 'shared_' + id + '_' + newCards.length : word.id });
+    const cardId = (!imported && word.id) || 'shared_' + id + '_' + ((existing?.words.length || 0) + newCards.length);
+    newCards.push({ ...card, id: cardId });
     if (word.id) existingIds.add(word.id);
     existingNames.add(key);
   }
