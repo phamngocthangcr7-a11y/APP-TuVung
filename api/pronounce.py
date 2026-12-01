@@ -16,7 +16,8 @@ import onnxruntime as ort
 from kokoro_onnx import Kokoro
 
 
-VOICE_NAME = "am_michael"
+DEFAULT_VOICE = "am_fenrir"
+VOICES = {DEFAULT_VOICE, "am_michael"}
 MODEL_NAME = "kokoro-v1.0.int8.onnx"
 VOICES_NAME = "voices-v1.0.bin"
 MODEL_DIRECTORY = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
@@ -57,9 +58,12 @@ def load_voice():
 
 
 @lru_cache(maxsize=48)
-def make_audio(text, speed):
+def make_audio(text, speed, voice_name):
     speaker = load_voice()
-    samples, sample_rate = speaker.create(text, voice=VOICE_NAME, speed=speed, lang="en-us")
+    samples, sample_rate = speaker.create(text, voice=voice_name, speed=speed, lang="en-us")
+    peak = float(np.max(np.abs(samples)))
+    if peak > 0:
+        samples = samples * min(2.0, 0.93 / peak)
     pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype("<i2")
     audio = io.BytesIO()
     with wave.open(audio, "wb") as wav:
@@ -81,6 +85,9 @@ class handler(BaseHTTPRequestHandler):
                 raise ValueError("Invalid pronunciation payload")
             text = payload.get("text", "")
             speed = payload.get("speed", 0.9)
+            voice_name = payload.get("voice", DEFAULT_VOICE)
+            if not isinstance(voice_name, str) or voice_name not in VOICES:
+                raise ValueError("Invalid voice")
             if not isinstance(speed, (int, float)) or not math.isfinite(speed) or not 0.6 <= speed <= 1.2:
                 raise ValueError("Invalid pronunciation speed")
             text = " ".join(text.split()) if isinstance(text, str) else ""
@@ -91,7 +98,7 @@ class handler(BaseHTTPRequestHandler):
             return
 
         try:
-            audio = make_audio(text, speed)
+            audio = make_audio(text, speed, voice_name)
         except Exception:
             logging.exception("Pronunciation service could not synthesize audio")
             self.send_error(503, "Pronunciation temporarily unavailable")

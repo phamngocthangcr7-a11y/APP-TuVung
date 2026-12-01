@@ -26,7 +26,7 @@ test('requests synthesis at the chosen speed without shifting playback pitch', a
     const playback = speakEnglish('The team will review your request.', 0.85);
     expect(context.resume).toHaveBeenCalled();
     expect(global.fetch).toHaveBeenCalledWith('/api/pronounce', expect.objectContaining({
-      method: 'POST', body: JSON.stringify({ text: 'The team will review your request.', speed: 0.85 })
+      method: 'POST', body: JSON.stringify({ text: 'The team will review your request.', speed: 0.85, voice: 'am_fenrir' })
     }));
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(source.playbackRate.value).toBe(1);

@@ -26,6 +26,10 @@ function AccountNotebook({ user, linkError }) {
   const [useCode, setUseCode] = useState(false);
   const [code, setCode] = useState('');
   const [email, setEmail] = useState('');
+  const [mode, setMode] = useState(linkError ? 'email' : 'login');
+  const [identity, setIdentity] = useState('');
+  const [password, setPassword] = useState('');
+  const [settingPassword, setSettingPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [syncStatus, setSyncStatus] = useState('');
@@ -126,6 +130,40 @@ function AccountNotebook({ user, linkError }) {
     });
   };
 
+  const passwordAuth = event => {
+    event.preventDefault();
+    run(async () => {
+      const name = identity.trim().toLowerCase();
+      if (mode === 'register') {
+        const response = await fetch('/api/register', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: name, password })
+        });
+        if (!response.ok) throw new Error((await response.json()).message || 'Chưa tạo được tài khoản.');
+      }
+      const address = name.includes('@') ? name : name + '@accounts.vocab.invalid';
+      const { error } = await client.auth.signInWithPassword({ email: address, password });
+      if (error) throw new Error(error.code === 'invalid_credentials' ? 'Tên đăng nhập hoặc mật khẩu chưa đúng.' : error.message);
+      setPassword('');
+    });
+  };
+  const setAccountPassword = event => {
+    event.preventDefault();
+    run(async () => {
+      const { error } = await client.auth.updateUser({ password });
+      if (error) throw error;
+      setPassword('');
+      setSettingPassword(false);
+      setMessage('Đã lưu mật khẩu. Lần sau bạn có thể đăng nhập bằng mật khẩu này.');
+    });
+  };
+  const changeMode = value => { setMode(value); setMessage(''); setPassword(''); };
+  const openRegistration = () => run(async () => {
+    const response = await fetch('/api/register', { cache: 'no-store' });
+    if (!response.ok || !(await response.json()).enabled) throw new Error('Đăng ký bằng tên chưa mở. Quản trị viên cần cấu hình dịch vụ đăng ký.');
+    changeMode('register');
+  });
+
   const migrate = () => run(async () => {
     const guest = withGuestNotebook(exportAllDataAsJSON);
     const result = importDataFromJSON(guest);
@@ -150,10 +188,14 @@ function AccountNotebook({ user, linkError }) {
   </div>;
   return <>
     <App accountBar={bar} isAccountNotebook={Boolean(user)}/>
-    {open && <EntryDialog title={user ? 'Tài khoản học' : 'Đăng nhập bằng email'} onClose={() => setOpen(false)}>
+    {open && <EntryDialog title={user ? 'Tài khoản học' : mode === 'register' ? 'Tạo tài khoản học' : 'Đăng nhập'} onClose={() => { setOpen(false); setPassword(''); setSettingPassword(false); }}>
       {user ? <div className="entry-body">
-        <p className="break-all">{user.email}</p>
-        <p>Sổ từ, bộ học riêng và tiến độ đồng bộ khi đăng nhập bằng cùng email trên thiết bị khác.</p>
+        <p className="break-all">{user.email?.replace(/@accounts\.vocab\.invalid$/, '')}</p>
+        <p>Dùng cùng tài khoản trên điện thoại và máy tính để mở bộ từ và tiến độ của bạn.</p>
+        {settingPassword ? <form className="entry-details" onSubmit={setAccountPassword}>
+          <label>Mật khẩu mới (ít nhất 10 ký tự)<input required minLength={10} maxLength={72} type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)}/></label>
+          <button disabled={busy} className="entry-primary">Lưu mật khẩu</button>
+        </form> : <button className="entry-secondary" onClick={() => setSettingPassword(true)}>Đặt mật khẩu đăng nhập</button>}
         <button type="button" className="entry-primary" disabled={busy} onClick={migrate}>Đưa sổ cũ trên trình duyệt này vào tài khoản</button>
         <div className="entry-actions">
           <button type="button" className="entry-secondary" disabled={busy}
@@ -161,13 +203,26 @@ function AccountNotebook({ user, linkError }) {
           <button type="button" className="entry-secondary" disabled={busy} onClick={signOut}>Đăng xuất</button>
         </div>
         {message && <p role="status">{message}</p>}
-      </div> : <form onSubmit={useCode ? verifyCode : signIn}>
+      </div> : mode !== 'email' ? <form onSubmit={passwordAuth}>
+        <div className="entry-body">
+          <label>{mode === 'register' ? 'Tên đăng nhập' : 'Tên đăng nhập hoặc email'}<input required autoComplete="username" autoCapitalize="none" spellCheck={false}
+            pattern={mode === 'register' ? '[a-zA-Z0-9_]{3,32}' : undefined} value={identity} onChange={e => setIdentity(e.target.value)}/></label>
+          {mode === 'register' && <p className="entry-hint">Dùng 3–32 chữ cái không dấu, số hoặc dấu gạch dưới. Hãy lưu mật khẩu vì tài khoản này không có email khôi phục.</p>}
+          <label>{mode === 'register' ? 'Mật khẩu (ít nhất 10 ký tự)' : 'Mật khẩu'}<input required type="password" minLength={mode === 'register' ? 10 : 1}
+            autoComplete={mode === 'register' ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)}/></label>
+          {message && <p role="status">{message}</p>}
+          <button className="entry-primary" disabled={busy}>{mode === 'register' ? 'Tạo tài khoản' : 'Đăng nhập'}</button>
+          <button type="button" className="entry-secondary" disabled={busy} onClick={mode === 'register' ? () => changeMode('login') : openRegistration}>{mode === 'register' ? 'Đã có tài khoản? Đăng nhập' : 'Tạo tài khoản bằng tên'}</button>
+          <button type="button" disabled={busy} onClick={() => changeMode('email')}>Dùng liên kết email của tài khoản cũ</button>
+        </div>
+      </form> : <form onSubmit={useCode ? verifyCode : signIn}>
         <div className="entry-body">
           {linkError && <p role="alert" className="entry-error">{linkError}</p>}
           <label>Email<input required type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)}/></label>
           {useCode && <label>Mã xác nhận từ email<input required autoFocus inputMode="numeric" autoComplete="one-time-code"
             pattern="[0-9]{6,10}" value={code} onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 10))}/></label>}
           <p>Dùng cùng một email để mở cùng sổ từ trên máy tính và điện thoại.</p>
+          <button type="button" disabled={busy} onClick={() => changeMode('login')}>Đăng nhập bằng mật khẩu</button>
           {message && <p role="status">{message}</p>}
         </div>
         <div className="entry-footer">

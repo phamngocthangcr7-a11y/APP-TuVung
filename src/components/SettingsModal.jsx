@@ -162,6 +162,13 @@ export default function SettingsModal({
               </button>
             </div>
 
+            <label>Giọng đọc <select value={settings.speechVoice || 'am_fenrir'} onChange={e => {
+              stopSpeaking();
+              onUpdateSettings({ ...settings, speechVoice: e.target.value });
+            }}>
+              <option value="am_fenrir">Fenrir · nam Mỹ</option>
+              <option value="am_michael">Michael · nam Mỹ</option>
+            </select></label>
             {voiceStatus && <p role="status" className="text-sm text-slate-700">{voiceStatus}</p>}
             <input
               type="range"

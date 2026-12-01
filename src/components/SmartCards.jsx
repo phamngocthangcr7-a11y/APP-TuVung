@@ -51,10 +51,10 @@ export default function SmartCards({
   const [audioStatus, setAudioStatus] = useState('');
   const audioAttempt = useRef(0);
   const nextWord = activeQueue[currentIndex + 1]?.word;
-  const playEnglish = useCallback(async (text) => {
+  const playEnglish = useCallback(async (text, rate = settings.speechRate) => {
     const attempt = ++audioAttempt.current;
     setAudioStatus('Đang tải âm thanh…');
-    const result = await speakEnglish(text, settings.speechRate, () => {
+    const result = await speakEnglish(text, rate, () => {
       if (attempt !== audioAttempt.current) return;
       setAudioStatus('Đang phát âm thanh…');
       if (autoPlayAudio && viewMode === 'study') preloadEnglish(nextWord, settings.speechRate);
@@ -489,6 +489,7 @@ export default function SmartCards({
         <h1 lang={isRecall ? 'vi' : 'en'}>{isRecall ? item.meaning : item.word}</h1>
         {!isRecall && (effectivePos || effectivePronunciation) && <p>{[effectivePos, effectivePronunciation].filter(Boolean).join(' · ')}</p>}
         <button className="study-audio" onClick={() => playEnglish(item.word)}><Volume2 size={18}/>{isRecall ? 'Nghe gợi ý' : 'Nghe từ'}</button>
+        <button className="study-audio" onClick={() => playEnglish(item.word, Math.max(0.6, (settings.speechRate || 0.9) * 0.8))}>Nghe chậm</button>
       </div>
       {audioStatus && <p className="text-center text-sm" role="status">{audioStatus}</p>}
       {isRecall ? <form className="study-recall" onSubmit={handleCheckRecall}>

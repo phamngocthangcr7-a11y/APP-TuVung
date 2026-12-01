@@ -646,7 +646,7 @@ export const BUILTIN_SETS = RAW_VOCAB_SETS.map(set => ({
     meaning: fixVietnamese(w.meaning || ''),
     example: w.example || '',
     exampleTranslation: fixVietnamese(w.exampleTranslation || ''),
-    partOfSpeech: w.word.includes(' ') ? 'phr' : 'v/n/adj',
+    partOfSpeech: w.partOfSpeech || (w.word.includes(' ') ? 'phr' : ''),
     tags: [fixVietnamese(set.title.replace(/^\d+\.\s*/, '').trim())],
     addedDate: '2026-11-01',
     srs: {

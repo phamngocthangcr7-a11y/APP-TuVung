@@ -19,14 +19,15 @@ function getSpeechClip(rawText, rate) {
   const text = String(rawText || '').trim().replace(/\s+/g, ' ');
   if (!text || text.length > 500) return null;
   const speed = Number.isFinite(rate) ? Number(Math.min(1.2, Math.max(0.6, rate)).toFixed(2)) : 0.9;
-  return { text, speed, key: JSON.stringify([text, speed]) };
+  const voice = getAppSettings().speechVoice === 'am_michael' ? 'am_michael' : 'am_fenrir';
+  return { text, speed, voice, key: JSON.stringify([text, speed, voice]) };
 }
 
 async function fetchSpeech(clip, context, signal) {
   const response = await fetch('/api/pronounce', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text: clip.text, speed: clip.speed }),
+    body: JSON.stringify({ text: clip.text, speed: clip.speed, voice: clip.voice }),
     signal
   });
   if (!response.ok || !response.headers.get('content-type')?.startsWith('audio/')) {
