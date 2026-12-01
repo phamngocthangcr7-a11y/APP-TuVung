@@ -3,22 +3,30 @@ import React, { useState } from 'react';
 import EntryDialog from './EntryDialog';
 import { buildStudyQueue, getDeckProgress } from '../utils/srs';
 import { readStudyDecks, STUDY_DECKS_KEY } from '../utils/storage';
-import { cardError } from '../utils/cardEntry';
+import { cardError, wordKey } from '../utils/cardEntry';
 
 const fields = ['word', 'meaning', 'example', 'exampleTranslation', 'partOfSpeech', 'pronunciation'];
 
-export function saveStudyDeck(title, words, imported = false) {
-  const id = globalThis.crypto?.randomUUID?.() || Date.now() + "_" + Math.random().toString(36).slice(2);
-  const deck = {
-    id, title,
-    words: words.map((word, i) => {
-      const card = Object.fromEntries(fields.map(field => [field, typeof word[field] === 'string' ? word[field].trim() : '']));
-      return { ...card, id: imported ? 'shared_' + id + '_' + i : word.id };
-    })
-  };
-  const decks = [deck, ...readStudyDecks()];
-  notebookStorage.setItem(STUDY_DECKS_KEY, JSON.stringify(decks));
-  return decks;
+export function saveStudyDeck(title, words, imported = false, existingId = null) {
+  const decks = readStudyDecks();
+  const existing = existingId && decks.find(deck => deck.id === existingId);
+  if (existingId && !existing) throw new Error('Bộ học đã thay đổi. Chọn lại bộ rồi thử lưu.');
+  const id = existing?.id || globalThis.crypto?.randomUUID?.() || Date.now() + "_" + Math.random().toString(36).slice(2);
+  const existingIds = new Set(existing?.words.map(word => word.id) || []);
+  const existingNames = new Set(existing?.words.map(word => wordKey(word.word)) || []);
+  const newCards = [];
+  for (const word of words) {
+    const key = wordKey(word.word);
+    if (existing && (existingIds.has(word.id) || existingNames.has(key))) continue;
+    const card = Object.fromEntries(fields.map(field => [field, typeof word[field] === 'string' ? word[field].trim() : '']));
+    newCards.push({ ...card, id: imported ? 'shared_' + id + '_' + newCards.length : word.id });
+    if (word.id) existingIds.add(word.id);
+    existingNames.add(key);
+  }
+  const deck = { id, title: existing?.title || title, words: [...(existing?.words || []), ...newCards] };
+  const updated = existing ? decks.map(item => item.id === id ? deck : item) : [deck, ...decks];
+  notebookStorage.setItem(STUDY_DECKS_KEY, JSON.stringify(updated));
+  return updated;
 }
 
 export default function StudyDecks({ decks, words, progress, onCreate, onStudy, onClose }) {

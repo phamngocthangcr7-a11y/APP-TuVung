@@ -71,7 +71,9 @@ export function reviewBatchCard(card) {
     meaningParts(meaning).forEach(part => included.add(part));
   }
   const entered = meaningParts(card.meaning);
-  const unmatched = entered.filter(part => !included.has(part));
+  const unmatched = entered.filter(part => ![...included].some(reference =>
+    reference === part || (part.split(' ').length >= 2 && (' ' + reference + ' ').includes(' ' + part + ' '))
+  ));
   const viSpelling = correctVietnameseSpelling(card.meaning);
   return {
     spellings, senses, known,
@@ -83,7 +85,7 @@ export function reviewBatchCard(card) {
 export async function lookupBatchCard(card, signal) {
   const local = fillMissing(card, localSuggestion(card.word));
   if (!cardError(local) && reviewBatchCard(local).known) return local;
-  const reference = await lookupEnglishWord(card.word, signal);
+  const reference = await lookupEnglishWord(card.word, signal, { example: local.example, skipPronunciation: true });
   return { ...fillMissing(local, { ...reference, pronunciation: reference.phonetic }), reference };
 }
 
@@ -96,25 +98,72 @@ export function cardError(card) {
   return '';
 }
 
+export function completeBatchCard(saved, incoming) {
+  if (!saved) return incoming;
+  if (!cardError(saved)) return saved;
+  const combined = fillMissing(saved, incoming);
+  if (cardError(combined) && !cardError(incoming)) {
+    // Use a complete sentence and translation together if the old pair cannot be filled.
+    return { ...combined, meaning: cardError({ ...incoming, meaning: combined.meaning })
+      ? incoming.meaning : combined.meaning, example: incoming.example,
+      exampleTranslation: incoming.exampleTranslation };
+  }
+  return combined;
+}
+
+const hasVietnamese = token => /[\u0300-\u0303\u0306\u0309\u031b\u0323đĐ]/u.test(token.normalize('NFD'));
+const englishSentence = /^[A-Z][A-Za-z'’-]*(?:\s|$)/;
+
+function parseUnseparatedRow(line) {
+  const tokens = line.split(/\s+/);
+  const firstVietnamese = tokens.findIndex(hasVietnamese);
+  if (firstVietnamese < 1) return [line];
+
+  // Text copied from a table can lose its separators. Recover its bilingual
+  // boundary only when the Vietnamese text starts with a recognizable marker.
+  let meaningStart = firstVietnamese > 1 && /^(xe|pin)$/i.test(tokens[firstVietnamese - 1])
+    ? firstVietnamese - 1 : firstVietnamese;
+  for (let boundary = firstVietnamese; boundary > 0; boundary--) {
+    if (localSuggestion(tokens.slice(0, boundary).join(' ')).meaning) {
+      meaningStart = boundary;
+      break;
+    }
+  }
+  const word = tokens.slice(0, meaningStart).join(' ');
+  const rest = tokens.slice(meaningStart).join(' ');
+  const exampleStart = rest.search(/\s(?=[A-Z][A-Za-z'’-]*\s)/);
+  if (exampleStart < 0) return [word, rest];
+  const example = rest.slice(exampleStart + 1).match(/^(.+?[.!?])(?:\s+|$)(.*)$/);
+  if (!example || !englishSentence.test(example[1]) || hasVietnamese(example[1]) ||
+      (example[2] && !hasVietnamese(example[2]))) return [word, rest];
+  return [word, rest.slice(0, exampleStart), example[1], example[2]];
+}
+
 export function parseBatch(text) {
-  return text.split(/\r?\n/).map(line => line.replace(/^ +| +$/g, '')).filter(line => line.trim() && !/^(?:#|\/\/)/.test(line)).map(line => {
+  return text.split(/\r?\n/).map(line => line.trimStart()).filter(line => line.trim() && !/^(?:#|\/\/)/.test(line)).map(line => {
     const clean = line.replace(/^(?:\d+[./):]|[•*+-]|\[\d+\])\s+/, '');
+    const separator = clean.includes('\t') ? '\t' : clean.includes('|') ? '|' : /\s+[-–—]\s+|\s*(?:=>|->|→|=|:)\s*/;
     const colon = clean.indexOf(':');
-    const separator = clean.includes('\t') ? '\t' : clean.includes('|') ? '|' : /\s+[-–—]\s+|\s*(?:=>|->|→|=|:|;|\/)\s*|\s{2,}/;
-    let fields = (!clean.includes('|') && !clean.includes('\t') && colon > 0
-      ? [clean.slice(0, colon), clean.slice(colon + 1)] : clean.split(separator)).map(value => value.trim());
+    const fieldsWithSeparators = !clean.includes('\t') && !clean.includes('|') && colon > 0
+      ? [clean.slice(0, colon), clean.slice(colon + 1)] : clean.split(separator);
+    let fields = fieldsWithSeparators.map(value => value.trim());
+    if (fields.length === 1) fields = parseUnseparatedRow(clean.trim());
+    if (fields.length === 1) {
+      const loose = clean.match(/^(.+?)(?:\s{2,}|\s*[;/]\s*)(.+)$/);
+      if (loose) fields = [loose[1].trim(), loose[2].trim()];
+    }
     if (fields.length === 1 && clean.includes(',')) {
       const comma = clean.indexOf(',');
       fields = [clean.slice(0, comma).trim(), clean.slice(comma + 1).trim()];
     }
-    const [word, meaning = '', example = '', exampleTranslation = ''] = fields;
+    const [word, meaning = '', example = '', exampleTranslation = '', partOfSpeech = '', pronunciation = ''] = fields;
     const corrected = wordKey(word) === 'alteranative' ? 'alternative' : word;
     const key = wordKey(corrected);
     const knownMeaning = { nevertheless: /^mặc dù$/i, rarely: /^hiến khi$/i,
       troubleshoot: /sữa lỗi/i, portable: /^đi động/i }[key];
     const correctedMeaning = knownMeaning instanceof RegExp && knownMeaning.test(meaning);
     return fillMissing({
-      word: corrected, meaning: correctedMeaning ? '' : meaning, example, exampleTranslation,
+      word: corrected, meaning: correctedMeaning ? '' : meaning, example, exampleTranslation, partOfSpeech, pronunciation,
       originalWord: corrected !== word ? word : '',
       originalMeaning: correctedMeaning ? meaning : ''
     }, localSuggestion(corrected));

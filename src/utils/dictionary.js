@@ -2381,7 +2381,7 @@ export const fetchAuthenticSentence = async (rawWord) => {
 /**
  * Tra cứu từ vựng tiếng Anh: Phiên âm IPA, loại từ, nghĩa tiếng Việt chuẩn, và ví dụ TOEIC thực tế
  */
-const lookupWord = async (rawWord, signal) => {
+const lookupWord = async (rawWord, signal, { example = '', skipPronunciation = false } = {}) => {
   const word = (rawWord || '').trim();
   if (!word) {
     return { found: false, error: 'Vui lòng nhập từ vựng tiếng Anh' };
@@ -2393,7 +2393,7 @@ const lookupWord = async (rawWord, signal) => {
     partOfSpeech: '',
     meaning: '',
     allMeanings: [],
-    example: '',
+    example,
     exampleTranslation: '',
     found: false
   };
@@ -2403,12 +2403,17 @@ const lookupWord = async (rawWord, signal) => {
   if (curated) {
     result.meaning = curated.meaning || '';
     result.allMeanings = result.meaning ? [result.meaning] : [];
-    result.example = curated.example;
-    result.exampleTranslation = curated.translation;
+    if (!example || example === curated.example) {
+      result.example = curated.example;
+      result.exampleTranslation = curated.translation;
+    }
     if (curated.partOfSpeech) result.partOfSpeech = curated.partOfSpeech;
     if (curated.pronunciation) result.phonetic = curated.pronunciation;
     if (result.meaning && result.example && result.exampleTranslation && result.phonetic) return { ...result, found: true };
   }
+
+  const dictionaryRequest = word.includes(' ') ? Promise.resolve(null)
+    : fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`, { signal }).catch(() => null);
 
   // 2. Tra nghĩa tiếng Việt & loại từ qua Google Translate Single API
   try {
@@ -2448,9 +2453,8 @@ const lookupWord = async (rawWord, signal) => {
   // 3. Tra phiên âm IPA và câu ví dụ từ Free Dictionary API (cho từ đơn)
   try {
     if (!word.includes(' ')) {
-      const dictUrl = `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`;
-      const dictRes = await fetch(dictUrl, { signal });
-      if (dictRes.ok) {
+      const dictRes = await dictionaryRequest;
+      if (dictRes?.ok) {
         const dictData = await dictRes.json();
         const entry = dictData[0];
         if (entry) {
@@ -2487,7 +2491,7 @@ const lookupWord = async (rawWord, signal) => {
   }
 
   // 4. Nếu chưa có phiên âm phonetic, gọi lookupEnglishPronunciation (CMUdict qua Datamuse)
-  if (!result.phonetic) {
+  if (!result.phonetic && !skipPronunciation) {
     try {
       result.phonetic = await lookupEnglishPronunciation(word, signal);
     } catch (e) {
@@ -2527,7 +2531,7 @@ const lookupWord = async (rawWord, signal) => {
       const exRes = await fetch(exTransUrl, { signal });
       if (exRes.ok) {
         const exData = await exRes.json();
-        result.exampleTranslation = exData[0]?.[0]?.[0] || '';
+        result.exampleTranslation = exData[0]?.map(segment => segment?.[0] || '').join('') || '';
       }
     } catch (e) {
       // ignore
@@ -2537,14 +2541,14 @@ const lookupWord = async (rawWord, signal) => {
   return result;
 };
 
-export async function lookupEnglishWord(word, signal) {
+export async function lookupEnglishWord(word, signal, options) {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
   else signal?.addEventListener('abort', abort, { once: true });
   const timer = setTimeout(abort, 10000);
   try {
-    return await lookupWord(word, controller.signal);
+    return await lookupWord(word, controller.signal, options);
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', abort);

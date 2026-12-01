@@ -16,6 +16,14 @@ const entries = [
   ['adventure', 'chuyến phiêu lưu', 'noun', 'Their adventure began with a hike through the mountains.', 'Chuyến phiêu lưu của họ bắt đầu bằng một chuyến đi bộ xuyên qua vùng núi.'],
   ['troubleshoot', 'khắc phục sự cố, sửa lỗi', 'verb', 'Our team can help you troubleshoot the printer.', 'Nhóm chúng tôi có thể giúp bạn khắc phục sự cố máy in.'],
   ['rarely', 'hiếm khi', 'adv', 'Our office rarely closes before five.', 'Văn phòng của chúng tôi hiếm khi đóng cửa trước năm giờ.'],
+  ['intersection', 'giao lộ, ngã tư', 'noun', 'A new traffic light was installed at the busy intersection.', 'Một đèn giao thông mới đã được lắp đặt tại giao lộ đông đúc.'],
+  ['tire', 'lốp xe, mệt mỏi', '', 'The driver noticed that one tire was flat.', 'Tài xế nhận thấy một lốp xe đã bị xẹp.'],
+  ['shade', 'bóng râm, sắc độ', 'noun', 'We sat in the shade while waiting for the bus.', 'Chúng tôi ngồi trong bóng râm trong lúc chờ xe buýt.'],
+  ['paddling', 'chèo thuyền', 'verb', 'They spent the afternoon paddling across the lake.', 'Họ dành cả buổi chiều chèo thuyền qua hồ.'],
+  ['preorder', 'đặt trước, đặt hàng trước', 'verb', 'You can preorder the new phone online.', 'Bạn có thể đặt trước điện thoại mới qua mạng.'],
+  ['shuttle', 'xe đưa đón, đưa đón', '', 'A shuttle runs between the hotel and the airport.', 'Có xe đưa đón chạy giữa khách sạn và sân bay.'],
+  ['the invoice', 'hóa đơn', 'noun', 'Please attach the invoice to your email.', 'Vui lòng đính kèm hóa đơn vào email của bạn.'],
+  ['batteries', 'pin, ắc quy', 'noun', 'The remote control needs two batteries.', 'Điều khiển từ xa cần hai viên pin.'],
   ['portable', 'di động, dễ mang theo', 'adj', 'Take a portable charger with you on the trip.', 'Hãy mang theo một bộ sạc di động trong chuyến đi.']
 ];
 

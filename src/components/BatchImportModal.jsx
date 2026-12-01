@@ -1,24 +1,30 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Trash2 } from 'lucide-react';
 import EntryDialog from './EntryDialog';
-import { cardError, parseBatch, lookupBatchCard, localSuggestion, fillMissing, meaningParts, reviewBatchCard, wordKey } from '../utils/cardEntry';
+import { cardError, completeBatchCard, parseBatch, lookupBatchCard, localSuggestion, fillMissing, meaningParts, reviewBatchCard, wordKey } from '../utils/cardEntry';
 import { getBatchDraft, saveBatchDraft, clearBatchDraft, getBatchHistory, saveBatchHistory } from '../utils/storage';
 import { getTodayDateString } from '../utils/srs';
 
 const sample = '- practical : thiết thực, thực tế\n- portable : dễ mang theo';
 const labels = { word: 'Từ tiếng Anh', meaning: 'Nghĩa tiếng Việt', example: 'Câu ví dụ tiếng Anh', exampleTranslation: 'Bản dịch câu ví dụ' };
-export default function BatchImportModal({ isOpen, onClose, onBatchSave, existingWords = [] }) {
+export default function BatchImportModal({ isOpen, onClose, onBatchSave, existingWords = [], decks = [] }) {
   const [text, setText] = useState(() => getBatchDraft() || '');
   const [rows, setRows] = useState(() => parseBatch(text));
   const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
   const [reviewConfirmed, setReviewConfirmed] = useState(false);
+  const [destination, setDestination] = useState('personal');
+  const [deckId, setDeckId] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [savedMessage, setSavedMessage] = useState('');
+  const rowsRef = useRef(rows);
   const [deckTitle, setDeckTitle] = useState('');
   const [tag, setTag] = useState('Nạp hàng ngày');
   const [date, setDate] = useState(getTodayDateString);
   const [history] = useState(getBatchHistory);
   const request = useRef(null);
   const autoLookup = useRef(null);
+  const resumeLookup = useRef(null);
   useEffect(() => () => {
     request.current?.abort();
     clearTimeout(autoLookup.current);
@@ -30,38 +36,61 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
       const key = wordKey(row.word);
       const saved = known.get(key);
       const issue = seen.has(key) ? 'Trùng với dòng phía trên.'
-        : saved ? (cardError(saved) ? 'Hãy hoàn thiện thẻ này trong sổ trước.' : '') : cardError(row);
+        : cardError(completeBatchCard(saved, row));
       seen.add(key);
       return issue;
     });
   }, [rows, known]);
   const reviews = useMemo(() => rows.map(reviewBatchCard), [rows]);
-  if (!isOpen) return null;
+  const needsReview = reviews.map((review, index) => {
+    const saved = known.get(wordKey(rows[index].word));
+    return (!saved || cardError(saved)) && Boolean(review.different || review.spellings.length || review.viSpelling);
+  });
+  const blocked = rows.map((_, index) => Boolean(problems[index] || (needsReview[index] && !reviewConfirmed)));
   const missing = problems.filter(Boolean).length;
-  const flagged = reviews.filter((review, index) => !known.has(wordKey(rows[index].word)) &&
-    (review.different || review.spellings.length || review.viSpelling)).length;
-  const updateText = value => {
+  const flagged = needsReview.filter(Boolean).length;
+  const ready = blocked.filter(value => !value).length;
+  const validDestination = destination === 'new' ? Boolean(deckTitle.trim())
+    : destination === 'existing' ? decks.some(deck => deck.id === deckId) : true;
+  const needsLookup = (row, automatic) => {
+    const existing = known.get(wordKey(row.word));
+    if ((existing && !cardError(existing)) || (automatic && row.reference) || !/[a-z]/i.test(row.word)) return false;
+    const review = reviewBatchCard(row);
+    return automatic && review.spellings.length ? false
+      : Boolean(cardError(row) || (!review.known && !row.reference));
+  };
+  const stopLookup = () => {
     clearTimeout(autoLookup.current);
+    request.current?.abort();
+    request.current = null;
+    setProgress('');
+  };
+  const updateText = value => {
+    stopLookup();
     const parsed = parseBatch(value);
-    setText(value); setRows(parsed); saveBatchDraft(value); setError(''); setReviewConfirmed(false);
+    rowsRef.current = parsed;
+    setText(value);
+    setRows(parsed);
+    saveBatchDraft(value);
+    setError('');
+    setSavedMessage('');
+    setReviewConfirmed(false);
     if (parsed.some(row => needsLookup(row, true))) {
       autoLookup.current = setTimeout(() => lookup(parsed, true), 900);
     }
   };
-  const updateRows = next => {
-    clearTimeout(autoLookup.current);
-    const serialized = next.map(row => Object.keys(labels).map(key => (row[key] || '').replace(/[\r\n\t]+/g, ' ')).join('\t')).join('\n');
-    setRows(next); setText(serialized); saveBatchDraft(serialized); setError('');
-  };
-  const needsLookup = (row, automatic) => {
-    if (known.has(wordKey(row.word)) ||
-        row.reference || !/[a-z]/i.test(row.word)) return false;
-    const review = reviewBatchCard(row);
-    return automatic && review.spellings.length ? false : Boolean(cardError(row) || !review.known);
+  const updateRows = (next, refreshInput = true) => {
+    const serialized = next.map(row => [...Object.keys(labels), 'partOfSpeech', 'pronunciation']
+      .map(key => (row[key] || '').replace(/[\r\n\t]+/g, ' ')).join('\t')).join('\n');
+    rowsRef.current = next;
+    setRows(next);
+    if (refreshInput) setText(serialized);
+    saveBatchDraft(serialized);
   };
   const patchRow = (index, update) => {
     setReviewConfirmed(false);
-    updateRows(rows.map((item, i) => i === index ? update(item) : item));
+    const target = rows[index];
+    updateRows(rowsRef.current.map(item => item === target ? update(item) : item));
   };
   const replaceWord = (row, word) => fillMissing({
     word, meaning: row.meaning, originalWord: row.originalWord || row.word, example: '', exampleTranslation: ''
@@ -72,44 +101,118 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
     const value = append ? [row.meaning.trim(), extra.join(', ')].filter(Boolean).join('; ') : meaning;
     return { ...row, meaning: value };
   });
-  const lookup = async (source = rows, automatic = false) => {
-    clearTimeout(autoLookup.current);
+  const lookup = async (source = rowsRef.current, automatic = false) => {
+    stopLookup();
+    setError('');
+    const pending = source.filter(row => needsLookup(row, automatic));
+    if (!pending.length) return;
     const controller = new AbortController();
     request.current = controller;
-    const next = [...source];
-    const pending = source.flatMap((row, index) => needsLookup(row, automatic) ? [index] : []);
-    try {
-      for (let offset = 0; offset < pending.length; offset += 4) {
-        setProgress(`Đang tra từ điển · ${Math.min(offset + 4, pending.length)}/${pending.length} thẻ`);
-        await Promise.all(pending.slice(offset, offset + 4).map(async index => {
-          next[index] = await lookupBatchCard(source[index], controller.signal);
-        }));
-        if (controller.signal.aborted) return;
-        updateRows([...next]);
+    let next = 0;
+    let finished = 0;
+    const showProgress = () => setProgress(`Đang tra từ điển · ${finished}/${pending.length} thẻ`);
+    const processRows = async () => {
+      while (!controller.signal.aborted && next < pending.length) {
+        const row = pending[next++];
+        try {
+          const enriched = await lookupBatchCard(row, controller.signal);
+          if (controller.signal.aborted) return;
+          if (rowsRef.current.includes(row)) {
+            updateRows(rowsRef.current.map(item => item === row ? enriched : item), false);
+          }
+        } catch {
+          if (!controller.signal.aborted) setError('Một số từ chưa tra được. Bạn có thể thử lại hoặc tự sửa.');
+        }
+        if (!controller.signal.aborted) {
+          finished++;
+          showProgress();
+        }
       }
-    } catch { if (!controller.signal.aborted) setError('Tra cứu bị gián đoạn. Bạn có thể điền các mục còn thiếu.'); }
-    finally { if (!controller.signal.aborted) setProgress(''); }
+    };
+    showProgress();
+    await Promise.all(Array.from({ length: Math.min(6, pending.length) }, processRows));
+    if (request.current === controller) {
+      request.current = null;
+      setProgress('');
+    }
+  };
+  resumeLookup.current = lookup;
+  useEffect(() => {
+    if (isOpen && rowsRef.current.length) {
+      autoLookup.current = setTimeout(() => resumeLookup.current(rowsRef.current, true), 900);
+    }
+  }, [isOpen]);
+
+  const applySuggestedMeanings = () => {
+    const replacements = new Map(rows.flatMap((row, index) => {
+      const review = reviews[index];
+      const suggestion = !review.spellings.length && (review.viSpelling || (review.different && review.senses[0]?.meaning));
+      return needsReview[index] && suggestion ? [[row, suggestion]] : [];
+    }));
+    updateRows(rowsRef.current.map(row => replacements.has(row)
+      ? { ...row, originalMeaning: row.originalMeaning || row.meaning, meaning: replacements.get(row) } : row));
+    setReviewConfirmed(false);
   };
   const save = study => {
-    if (!rows.length || missing || progress || (flagged && !reviewConfirmed)) return;
-    const words = rows.map(({ originalWord, originalMeaning, reference, ...row }) => ({ ...row, addedDate: date || getTodayDateString(), tags: [tag.trim() || 'Nạp hàng ngày'] }));
+    if (!ready || !validDestination) return;
+    const selected = new Set(rows.filter((_, index) => !blocked[index]));
+    const words = [...selected].map(({ originalWord, originalMeaning, reference, ...row }) => ({
+      ...row, addedDate: date || getTodayDateString(), tags: [tag.trim() || 'Nạp hàng ngày']
+    }));
     try {
-      onBatchSave(words, study ? 'study' : null, deckTitle.trim());
-      saveBatchHistory(text, words); clearBatchDraft(); onClose();
+      const target = destination === 'existing' ? { id: deckId } : destination === 'new' ? { title: deckTitle.trim() } : null;
+      const savedDeckId = onBatchSave(words, study ? 'study' : null, target);
+      if (destination === 'new' && savedDeckId) {
+        setDestination('existing');
+        setDeckId(savedDeckId);
+      }
+      saveBatchHistory(words.map(word => Object.keys(labels).map(key => word[key] || '').join('\t')).join('\n'), words);
+      const remaining = rowsRef.current.filter(row => !selected.has(row));
+      if (remaining.length) {
+        updateRows(remaining);
+        setSavedMessage(`Đã lưu ${words.length} thẻ. Còn ${remaining.length} thẻ trong bản nháp.`);
+      }
+      if (study || !remaining.length) {
+        stopLookup();
+        if (!remaining.length) clearBatchDraft();
+        onClose();
+      }
     } catch (err) { setError(err.message || 'Chưa lưu được danh sách. Hãy thử lại.'); }
   };
+  if (!isOpen) return null;
   return <EntryDialog title="Nhập nhiều thẻ từ" onClose={onClose} wide>
-    <div className="entry-body"><fieldset disabled={!!progress}>
+    <div className="entry-body batch-import"><fieldset>
       <label>Danh sách từ<textarea autoFocus rows={4} value={text} onChange={event => updateText(event.target.value)} placeholder={sample}/></label>
       <p className="entry-hint">Dán mỗi dòng một từ tiếng Anh hoặc theo mẫu từ : nghĩa. Ứng dụng tự tra nghĩa và ví dụ song ngữ. Mở từng thẻ để xem gợi ý.</p>
       {history?.length > 0 && <label>Lần nhập trước<select defaultValue="" onChange={e => { if (e.target.value) updateText(history.find(item => item.id === e.target.value).text); e.target.value = ''; }}><option value="">Chọn danh sách đã lưu</option>
         {history.map(item => <option key={item.id} value={item.id}>{item.dateStr} · {item.count} từ</option>)}</select></label>}
       {rows.length > 0 && <>
-        <div className="entry-actions"><strong>{rows.length} thẻ · {missing ? missing + ' thiếu nội dung' : flagged ? flagged + ' cần đối chiếu' : 'Sẵn sàng lưu'}</strong>
-        {rows.some(item => needsLookup(item, false)) && <button type="button" className="entry-secondary" onClick={() => lookup()}><Search size={16}/>Tra từ điển</button>}</div>
-        <div className="entry-preview">{rows.map((row, index) => {
+        <label>Lưu vào<select value={destination} onChange={e => setDestination(e.target.value)}>
+          <option value="personal">Bộ của tôi</option>
+          <option value="existing" disabled={!decks.length}>Bộ học riêng có sẵn</option>
+          <option value="new">Tạo bộ học riêng mới</option>
+        </select></label>
+        {destination === 'existing' && <label>Chọn bộ học<select value={deckId} onChange={e => setDeckId(e.target.value)}>
+          <option value="">Chọn một bộ</option>{decks.map(deck => <option key={deck.id} value={deck.id}>{deck.title}</option>)}
+        </select></label>}
+        {destination === 'new' && <label>Tên bộ học mới<input maxLength={80} value={deckTitle} onChange={e => setDeckTitle(e.target.value)}/></label>}
+        {destination !== 'personal' && <p className="entry-hint">Từ mới cũng xuất hiện trong Bộ của tôi.</p>}
+        <div className="entry-actions"><strong>{ready}/{rows.length} đủ để lưu{missing ? ` · ${missing} cần bổ sung` : ''}</strong>
+        {rows.some(item => needsLookup(item, false)) && <button type="button" disabled={!!progress} className="entry-secondary" onClick={() => lookup()}><Search size={16}/>Tra từ điển</button>}
+        {progress && <button type="button" className="entry-secondary" onClick={stopLookup}>Dừng tra cứu</button>}</div>
+        {progress && <p role="status" className="entry-status">{progress}</p>}
+        <div className="entry-actions">
+          <label>Xem thẻ<select value={filter} onChange={e => setFilter(e.target.value)}>
+            <option value="all">Tất cả</option><option value="pending">Cần xem lại</option><option value="ready">Đủ để lưu</option>
+          </select></label>
+          {needsReview.some((needed, i) => needed && !reviews[i].spellings.length && (reviews[i].different || reviews[i].viSpelling)) &&
+            <button type="button" className="entry-secondary" onClick={applySuggestedMeanings}>Dùng nghĩa gợi ý cho các dòng lệch nghĩa</button>}
+        </div>
+        <div className="entry-preview batch-preview">{rows.map((row, index) => {
+          if ((filter === 'pending' && !blocked[index]) || (filter === 'ready' && blocked[index])) return null;
           const review = reviews[index];
-          const saved = known.has(wordKey(row.word));
+          const existing = known.get(wordKey(row.word));
+          const saved = Boolean(existing && !cardError(existing));
           const note = review.spellings.length ? 'Kiểm tra chính tả' : review.different || review.viSpelling
             ? 'Đối chiếu nghĩa' : row.originalWord || row.originalMeaning ? 'Đã gợi ý sửa'
             : !review.senses.length ? 'Chưa có nghĩa đối chiếu' : '';
@@ -120,7 +223,7 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
                 {saved && !problems[index] ? 'Dùng thẻ đã lưu' : [problems[index], note].filter(Boolean).join(' · ') || 'Đủ nội dung'}
               </small></summary>
             <div className="entry-details">
-              {Object.entries(labels).map(([field, label]) => <label key={field}>{label}<input value={row[field] || ''}
+              {Object.entries(labels).map(([field, label]) => <label key={field}>{label}<input readOnly={saved} value={(saved ? existing[field] : row[field]) || ''}
                 onChange={e => patchRow(index, item => field === 'word' ? replaceWord(item, e.target.value)
                   : { ...item, [field]: e.target.value })}/></label>)}
               {!saved && <div className="entry-review">
@@ -142,20 +245,21 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
                 })}</ul><p className="entry-hint">Đối chiếu câu ví dụ với nghĩa bạn chọn. Mỗi câu chỉ minh họa một cách dùng.</p></>}
                 {!review.senses.length && <p>Chưa có nghĩa tham khảo. Hãy kiểm tra nội dung trước khi lưu.</p>}
               </div>}
-              <button type="button" className="entry-secondary" onClick={() => updateRows(rows.filter((_, i) => i !== index))}><Trash2 size={15}/>Bỏ dòng này</button>
+              <button type="button" className="entry-secondary" onClick={() => updateRows(rowsRef.current.filter(item => item !== row))}><Trash2 size={15}/>Bỏ dòng này</button>
             </div>
           </details>;
         })}</div>
         {!!flagged && <label className="entry-confirm"><input type="checkbox" checked={reviewConfirmed}
-          onChange={e => setReviewConfirmed(e.target.checked)}/>Tôi đã kiểm tra các mục được đánh dấu.</label>}
-        <label>Tên bộ học riêng (tùy chọn)<input maxLength={80} value={deckTitle} onChange={e => setDeckTitle(e.target.value)}/></label>
+          onChange={e => setReviewConfirmed(e.target.checked)}/>Giữ nguyên nghĩa và chính tả ở các dòng tôi đã kiểm tra.</label>}
         <div className="entry-split"><label>Nhãn chung<input value={tag} onChange={e => setTag(e.target.value)}/></label><label>Ngày thêm<input type="date" value={date} onChange={e => setDate(e.target.value)}/></label></div>
       </>}
     </fieldset>
-    {progress && <div className="entry-actions"><p role="status" className="entry-status">{progress}</p>
-      <button className="entry-secondary" onClick={() => { request.current?.abort(); setProgress(''); }}>Dừng tra cứu</button></div>}
+    {savedMessage && <p className="entry-status" role="status">{savedMessage}</p>}
     {error && <p role="alert" className="entry-error">{error}</p>}</div>
-    <footer className="entry-footer"><button className="entry-secondary" onClick={() => save(false)} disabled={!rows.length || !!missing || !!progress || (!!flagged && !reviewConfirmed)}>Lưu vào sổ</button>
-    <button className="entry-primary" disabled={!rows.length || !!missing || !!progress || (!!flagged && !reviewConfirmed)} onClick={() => save(true)}>Lưu và học ngay</button></footer>
+    <footer className="entry-footer">
+      {!!rows.length && !!(rows.length - ready) && <p className="entry-hint">{rows.length - ready} thẻ chưa đủ sẽ giữ trong bản nháp.</p>}
+      <button className="entry-secondary" onClick={() => save(false)} disabled={!ready || !validDestination}>{ready ? `Lưu ${ready} thẻ` : 'Lưu thẻ'}</button>
+      <button className="entry-primary" disabled={!ready || !validDestination} onClick={() => save(true)}>Lưu và học ngay</button>
+    </footer>
   </EntryDialog>;
 }

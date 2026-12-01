@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Simulate } from 'react-dom/test-utils';
 import WordModal from './WordModal';
 import BatchImportModal from './BatchImportModal';
+import { getBatchDraft } from '../utils/storage';
 
 let host, root;
 beforeEach(() => {
@@ -34,12 +35,15 @@ test('keeps incomplete batch entries editable and imports reviewed entries toget
   act(() => root.render(<BatchImportModal isOpen onClose={() => {}} onBatchSave={save} existingWords={[{ word: 'existing' }]}/>));
   const paste = host.querySelector('textarea');
   setValue(paste, 'existing\nabandon');
-  expect(button('Lưu vào sổ').disabled).toBe(true);
+  expect(button('Lưu 1 thẻ').disabled).toBe(false);
+  act(() => Simulate.click(button('Lưu 1 thẻ')));
+  expect(save.mock.calls[0][0].map(word => word.word)).toEqual(['abandon']);
+  expect(getBatchDraft()).toMatch(/^existing/);
   setValue(paste, 'abandon\nnew-word | từ mới | One new word. | Một từ mới.');
   expect(button('Lưu và học ngay').disabled).toBe(false);
   act(() => Simulate.click(button('Lưu và học ngay')));
-  expect(save.mock.calls[0][0]).toHaveLength(2);
-  expect(save.mock.calls[0][1]).toBe('study');
+  expect(save.mock.calls[1][0]).toHaveLength(2);
+  expect(save.mock.calls[1][1]).toBe('study');
 });
 
 
@@ -50,7 +54,7 @@ test('offers alternate senses and saves the chosen addition with the original', 
   const alternative = [...host.querySelectorAll('.entry-review li')].find(li => li.textContent.includes('nông sản'));
   const add = [...alternative.querySelectorAll('button')].find(el => el.textContent === 'Thêm nghĩa');
   act(() => Simulate.click(add));
-  act(() => Simulate.click(button('Lưu vào sổ')));
+  act(() => Simulate.click(button('Lưu 1 thẻ')));
   expect(save.mock.calls[0][0][0].meaning).toBe('tạo ra; nông sản, rau củ quả');
 });
 
@@ -58,10 +62,10 @@ test('asks the learner to resolve or confirm a meaning mismatch before saving', 
   const save = jest.fn();
   act(() => root.render(<BatchImportModal isOpen onClose={() => {}} onBatchSave={save}/>));
   setValue(host.querySelector('textarea'), 'practical: mặt trời');
-  expect(button('Lưu vào sổ').disabled).toBe(true);
+  expect(button('Lưu thẻ').disabled).toBe(true);
   act(() => Simulate.click(button('Dùng nghĩa này')));
-  expect(button('Lưu vào sổ').disabled).toBe(false);
-  act(() => Simulate.click(button('Lưu vào sổ')));
+  expect(button('Lưu 1 thẻ').disabled).toBe(false);
+  act(() => Simulate.click(button('Lưu 1 thẻ')));
   expect(save.mock.calls[0][0][0].meaning).toBe('thiết thực, thực tế');
 });
 
@@ -79,8 +83,8 @@ test('automatically looks up a pasted English-only word', async () => {
     act(() => root.render(<BatchImportModal isOpen onClose={() => {}} onBatchSave={save}/>));
     setValue(host.querySelector('textarea'), 'marshmallow');
     await act(async () => { jest.advanceTimersByTime(900); });
-    expect(button('Lưu vào sổ').disabled).toBe(false);
-    act(() => Simulate.click(button('Lưu vào sổ')));
+    expect(button('Lưu 1 thẻ').disabled).toBe(false);
+    act(() => Simulate.click(button('Lưu 1 thẻ')));
     expect(save.mock.calls[0][0][0]).toMatchObject({
       meaning: 'kẹo dẻo', example: 'She toasted a marshmallow over the fire.',
       exampleTranslation: 'Cô ấy nướng một viên kẹo dẻo trên lửa.'
@@ -89,4 +93,26 @@ test('automatically looks up a pasted English-only word', async () => {
     global.fetch = previous;
     jest.useRealTimers();
   }
+});
+
+
+test('lets the learner save into an existing or new study deck', () => {
+  const save = jest.fn();
+  act(() => root.render(<BatchImportModal isOpen onClose={() => {}} onBatchSave={save}
+    decks={[{ id: 'deck-1', title: 'Công việc' }]}/>));
+  const paste = host.querySelector('textarea');
+  setValue(paste, 'preorder');
+  const select = label => [...host.querySelectorAll('label')].find(item =>
+    item.firstChild.textContent === label).querySelector('select');
+  setValue(select('Lưu vào'), 'existing');
+  expect(button('Lưu 1 thẻ').disabled).toBe(true);
+  setValue(select('Chọn bộ học'), 'deck-1');
+  act(() => Simulate.click(button('Lưu 1 thẻ')));
+  expect(save.mock.calls[0][2]).toEqual({ id: 'deck-1' });
+  setValue(select('Lưu vào'), 'new');
+  const title = [...host.querySelectorAll('label')].find(item =>
+    item.firstChild.textContent === 'Tên bộ học mới').querySelector('input');
+  setValue(title, 'Bộ mới');
+  act(() => Simulate.click(button('Lưu 1 thẻ')));
+  expect(save.mock.calls[1][2]).toEqual({ title: 'Bộ mới' });
 });

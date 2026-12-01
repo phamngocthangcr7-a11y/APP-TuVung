@@ -1,5 +1,5 @@
 import { getNotebookAccount, notebookStorage } from './utils/notebookStorage';
-import { wordKey } from './utils/cardEntry';
+import { cardError, completeBatchCard, wordKey } from './utils/cardEntry';
 import StudyDecks, { saveStudyDeck } from './components/StudyDecks';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Navbar from './components/Navbar';
@@ -138,21 +138,38 @@ export default function App({ accountBar, isAccountNotebook = false }) {
     setCustomWords(prev => [newWord, ...prev]);
   };
 
-  const handleBatchSave = (batchList, action = null, deckTitle = '') => {
-    const valid = (batchList || []).filter(w => w && w.word && String(w.word).trim() !== '' && String(w.word).trim() !== '-');
-    if (valid.length === 0) return;
+  const handleBatchSave = (batchList, action = null, target = null) => {
+    const targetDeck = target?.id && readStudyDecks().find(deck => deck.id === target.id);
+    if (target?.id && !targetDeck) throw new Error('Bộ học đã thay đổi. Chọn lại bộ rồi thử lưu.');
+
     const existing = new Map(getCustomWords().map(word => [wordKey(word.word), word]));
-    const newWords = valid.filter(word => !existing.has(wordKey(word.word)));
+    const planned = batchList.map(word => {
+      const saved = existing.get(wordKey(word.word));
+      return { saved, card: completeBatchCard(saved, word) };
+    });
+    if (planned.some(item => cardError(item.card))) throw new Error('Có thẻ vừa thay đổi hoặc thiếu nội dung. Hãy kiểm tra lại.');
+
+    const newWords = planned.filter(({ saved }) => !saved).map(({ card }) => card);
     const created = newWords.length ? addBatchCustomWords(newWords) : [];
-    const saved = new Map(created.map(word => [wordKey(word.word), word]));
-    const deckWords = valid.map(word => existing.get(wordKey(word.word)) || saved.get(wordKey(word.word)));
-    const freshWords = getCustomWords();
-    setCustomWords(freshWords.filter(w => w && w.word && String(w.word).trim() !== '' && String(w.word).trim() !== '-'));
+    const savedByName = new Map(created.map(word => [wordKey(word.word), word]));
+    const deckWords = planned.map(({ saved, card }) => {
+      if (!saved) return savedByName.get(wordKey(card.word));
+      if (card !== saved) return updateCustomWord(saved.id, card) || card;
+      return saved;
+    });
+    setCustomWords(getCustomWords());
 
-    if (deckTitle) setStudyDecks(saveStudyDeck(deckTitle, deckWords));
-    if (action === 'study') handleStartSmartCards(deckWords.map(word => ({ ...word, srs: srsProgress[word.id] || word.srs })), deckTitle);
-
-
+    const title = targetDeck?.title || target?.title || '';
+    let savedDeckId = targetDeck?.id;
+    if (title) {
+      const decks = saveStudyDeck(title, deckWords, false, savedDeckId);
+      setStudyDecks(decks);
+      savedDeckId = savedDeckId || decks[0].id;
+    }
+    if (action === 'study') {
+      handleStartSmartCards(deckWords.map(word => ({ ...word, srs: srsProgress[word.id] || word.srs })), title);
+    }
+    return savedDeckId;
   };
 
   const handleDeepRecovery = useCallback(async () => {
@@ -463,6 +480,7 @@ export default function App({ accountBar, isAccountNotebook = false }) {
       {isBatchModalOpen && (
         <ErrorBoundary>
           <BatchImportModal
+            decks={studyDecks}
             existingWords={customWords}
             isOpen={isBatchModalOpen}
             onClose={() => setIsBatchModalOpen(false)}

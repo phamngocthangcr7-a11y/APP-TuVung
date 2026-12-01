@@ -51,3 +51,15 @@ test('flags spelling candidates and reviews every entered sense independently', 
   expect(mismatch.senses).toContainEqual({ type: 'danh từ', meaning: 'nông sản, rau củ quả' });
   expect(reviewBatchCard({ word: 'produce', meaning: 'tạo ra; nông sản' }).different).toBe(false);
 });
+
+test('recovers columns when bilingual table text is pasted without tab separators', () => {
+  const [intersection, tire, shuttle] = parseBatch('intersection giao lộ A new traffic light was installed at the busy intersection.  Một cột đèn giao thông mới đã được lắp đặt tại giao lộ đông đúc.\ntire  lốp xe, mệt mỏi\nshuttle xe đưa đón');
+  expect(intersection).toMatchObject({
+    word: 'intersection', meaning: 'giao lộ',
+    example: 'A new traffic light was installed at the busy intersection.',
+    exampleTranslation: 'Một cột đèn giao thông mới đã được lắp đặt tại giao lộ đông đúc.'
+  });
+  expect(tire).toMatchObject({ word: 'tire', meaning: 'lốp xe, mệt mỏi' });
+  expect(shuttle).toMatchObject({ word: 'shuttle', meaning: 'xe đưa đón' });
+  expect([intersection,tire,shuttle].map(cardError)).toEqual(['','','']);
+});
