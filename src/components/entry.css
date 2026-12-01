@@ -41,3 +41,17 @@
 
 .entry-dialog:has(.batch-import) .entry-footer { position: sticky; bottom: 0; z-index: 1; background: #fff; }
 .batch-preview { max-height: min(44dvh, 420px); overflow-y: auto; align-content: start; }
+
+.batch-groups button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border: 1px solid #d5dfec;
+  border-radius: 8px;
+  color: #334b64;
+  font-size: .85rem;
+}
+.batch-groups button[data-group="ready"] strong { color: #076052; }
+.batch-groups button[aria-pressed="true"] { border-color: #2467a6; background: #eaf3fe; }
+.batch-groups button strong { font-variant-numeric: tabular-nums; }

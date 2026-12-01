@@ -5,6 +5,8 @@ import { cardError, completeBatchCard, parseBatch, lookupBatchCard, localSuggest
 import { getBatchDraft, saveBatchDraft, clearBatchDraft, getBatchHistory, saveBatchHistory } from '../utils/storage';
 import { getTodayDateString } from '../utils/srs';
 
+const duplicateMessage = 'Trùng với dòng phía trên.';
+const groupLabels = { ready: 'Lưu được', missing: 'Thiếu nội dung', review: 'Cần đối chiếu', duplicate: 'Dòng trùng' };
 const sample = '- practical : thiết thực, thực tế\n- portable : dễ mang theo';
 const labels = { word: 'Từ tiếng Anh', meaning: 'Nghĩa tiếng Việt', example: 'Câu ví dụ tiếng Anh', exampleTranslation: 'Bản dịch câu ví dụ' };
 export default function BatchImportModal({ isOpen, onClose, onBatchSave, existingWords = [], decks = [] }) {
@@ -35,7 +37,7 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
     return rows.map(row => {
       const key = wordKey(row.word);
       const saved = known.get(key);
-      const issue = seen.has(key) ? 'Trùng với dòng phía trên.'
+      const issue = seen.has(key) ? duplicateMessage
         : cardError(completeBatchCard(saved, row));
       seen.add(key);
       return issue;
@@ -46,10 +48,16 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
     const saved = known.get(wordKey(rows[index].word));
     return (!saved || cardError(saved)) && Boolean(review.different || review.spellings.length || review.viSpelling);
   });
-  const blocked = rows.map((_, index) => Boolean(problems[index] || (needsReview[index] && !reviewConfirmed)));
-  const missing = problems.filter(Boolean).length;
-  const flagged = needsReview.filter(Boolean).length;
-  const ready = blocked.filter(value => !value).length;
+  const groups = rows.map((row, index) => {
+    if (problems[index] === duplicateMessage) return 'duplicate';
+    if (problems[index]) return 'missing';
+    if (needsReview[index] && !reviewConfirmed && !row.reviewAccepted) return 'review';
+    return 'ready';
+  });
+  const counts = { ready: 0, missing: 0, review: 0, duplicate: 0 };
+  groups.forEach(group => counts[group]++);
+  const ready = counts.ready;
+  const canConfirmReview = counts.review > 0 || reviewConfirmed;
   const validDestination = destination === 'new' ? Boolean(deckTitle.trim())
     : destination === 'existing' ? decks.some(deck => deck.id === deckId) : true;
   const needsLookup = (row, automatic) => {
@@ -90,7 +98,11 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
   const patchRow = (index, update) => {
     setReviewConfirmed(false);
     const target = rows[index];
-    updateRows(rowsRef.current.map(item => item === target ? update(item) : item));
+    updateRows(rowsRef.current.map(item => item === target ? { ...update(item), reviewAccepted: false } : item));
+  };
+  const acceptReview = index => {
+    const target = rows[index];
+    updateRows(rowsRef.current.map(row => row === target ? { ...row, reviewAccepted: true } : row), false);
   };
   const replaceWord = (row, word) => fillMissing({
     word, meaning: row.meaning, originalWord: row.originalWord || row.word, example: '', exampleTranslation: ''
@@ -110,7 +122,7 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
     request.current = controller;
     let next = 0;
     let finished = 0;
-    const showProgress = () => setProgress(`Đang tra từ điển · ${finished}/${pending.length} thẻ`);
+    const showProgress = () => setProgress(`Đang tra từ điển · đã xử lý ${finished}/${pending.length} thẻ`);
     const processRows = async () => {
       while (!controller.signal.aborted && next < pending.length) {
         const row = pending[next++];
@@ -147,7 +159,7 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
     const replacements = new Map(rows.flatMap((row, index) => {
       const review = reviews[index];
       const suggestion = !review.spellings.length && (review.viSpelling || (review.different && review.senses[0]?.meaning));
-      return needsReview[index] && suggestion ? [[row, suggestion]] : [];
+      return groups[index] === 'review' && suggestion ? [[row, suggestion]] : [];
     }));
     updateRows(rowsRef.current.map(row => replacements.has(row)
       ? { ...row, originalMeaning: row.originalMeaning || row.meaning, meaning: replacements.get(row) } : row));
@@ -155,8 +167,8 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
   };
   const save = study => {
     if (!ready || !validDestination) return;
-    const selected = new Set(rows.filter((_, index) => !blocked[index]));
-    const words = [...selected].map(({ originalWord, originalMeaning, reference, ...row }) => ({
+    const selected = new Set(rows.filter((_, index) => groups[index] === 'ready'));
+    const words = [...selected].map(({ originalWord, originalMeaning, reference, reviewAccepted, ...row }) => ({
       ...row, addedDate: date || getTodayDateString(), tags: [tag.trim() || 'Nạp hàng ngày']
     }));
     try {
@@ -197,29 +209,32 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
         </select></label>}
         {destination === 'new' && <label>Tên bộ học mới<input maxLength={80} value={deckTitle} onChange={e => setDeckTitle(e.target.value)}/></label>}
         {destination !== 'personal' && <p className="entry-hint">Từ mới cũng xuất hiện trong Bộ của tôi.</p>}
-        <div className="entry-actions"><strong>{ready}/{rows.length} đủ để lưu{missing ? ` · ${missing} cần bổ sung` : ''}</strong>
+        <div className="entry-actions"><strong>{rows.length} thẻ đã nhập</strong>
         {rows.some(item => needsLookup(item, false)) && <button type="button" disabled={!!progress} className="entry-secondary" onClick={() => lookup()}><Search size={16}/>Tra từ điển</button>}
         {progress && <button type="button" className="entry-secondary" onClick={stopLookup}>Dừng tra cứu</button>}</div>
-        {progress && <p role="status" className="entry-status">{progress}</p>}
-        <div className="entry-actions">
-          <label>Xem thẻ<select value={filter} onChange={e => setFilter(e.target.value)}>
-            <option value="all">Tất cả</option><option value="pending">Cần xem lại</option><option value="ready">Đủ để lưu</option>
-          </select></label>
-          {needsReview.some((needed, i) => needed && !reviews[i].spellings.length && (reviews[i].different || reviews[i].viSpelling)) &&
-            <button type="button" className="entry-secondary" onClick={applySuggestedMeanings}>Dùng nghĩa gợi ý cho các dòng lệch nghĩa</button>}
+        {progress && <p role="status" className="entry-status">{progress}. Bạn có thể lưu các thẻ đã sẵn sàng.</p>}
+        <div className="entry-actions batch-groups" role="group" aria-label="Lọc thẻ theo trạng thái">
+          <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>Tất cả</button>
+          {Object.entries(groupLabels).map(([group, label]) => <button key={group} type="button" data-group={group}
+            aria-pressed={filter === group} onClick={() => setFilter(group)}>{label} <strong>{counts[group]}</strong></button>)}
         </div>
+        {(filter === 'all' || filter === 'review') && groups.some((group, i) => group === 'review' &&
+          !reviews[i].spellings.length && (reviews[i].different || reviews[i].viSpelling)) &&
+          <button type="button" className="entry-secondary" onClick={applySuggestedMeanings}>Dùng nghĩa gợi ý cho các dòng lệch nghĩa</button>}
+        {filter !== 'all' && counts[filter] === 0 && <p className="entry-hint">Nhóm này hiện không có thẻ.</p>}
         <div className="entry-preview batch-preview">{rows.map((row, index) => {
-          if ((filter === 'pending' && !blocked[index]) || (filter === 'ready' && blocked[index])) return null;
+          if (filter !== 'all' && filter !== groups[index]) return null;
           const review = reviews[index];
           const existing = known.get(wordKey(row.word));
           const saved = Boolean(existing && !cardError(existing));
-          const note = review.spellings.length ? 'Kiểm tra chính tả' : review.different || review.viSpelling
+          const note = needsReview[index] && groups[index] === 'ready' ? 'Đã đối chiếu'
+            : review.spellings.length ? 'Kiểm tra chính tả' : review.different || review.viSpelling
             ? 'Đối chiếu nghĩa' : row.originalWord || row.originalMeaning ? 'Đã gợi ý sửa'
             : !review.senses.length ? 'Chưa có nghĩa đối chiếu' : '';
           const entered = new Set(meaningParts(row.meaning));
           return <details className="entry-row" key={index}>
             <summary><span>{index + 1}. {row.word || '(Chưa có từ)'}</span>
-              <small className={problems[index] || (!saved && note) ? 'entry-error' : ''}>
+              <small className={groups[index] !== 'ready' ? 'entry-error' : ''}>
                 {saved && !problems[index] ? 'Dùng thẻ đã lưu' : [problems[index], note].filter(Boolean).join(' · ') || 'Đủ nội dung'}
               </small></summary>
             <div className="entry-details">
@@ -245,19 +260,20 @@ export default function BatchImportModal({ isOpen, onClose, onBatchSave, existin
                 })}</ul><p className="entry-hint">Đối chiếu câu ví dụ với nghĩa bạn chọn. Mỗi câu chỉ minh họa một cách dùng.</p></>}
                 {!review.senses.length && <p>Chưa có nghĩa tham khảo. Hãy kiểm tra nội dung trước khi lưu.</p>}
               </div>}
+              {groups[index] === 'review' && <button type="button" className="entry-secondary" onClick={() => acceptReview(index)}>Giữ nội dung dòng này</button>}
               <button type="button" className="entry-secondary" onClick={() => updateRows(rowsRef.current.filter(item => item !== row))}><Trash2 size={15}/>Bỏ dòng này</button>
             </div>
           </details>;
         })}</div>
-        {!!flagged && <label className="entry-confirm"><input type="checkbox" checked={reviewConfirmed}
-          onChange={e => setReviewConfirmed(e.target.checked)}/>Giữ nguyên nghĩa và chính tả ở các dòng tôi đã kiểm tra.</label>}
+        {canConfirmReview && <label className="entry-confirm"><input type="checkbox" checked={reviewConfirmed}
+          onChange={e => setReviewConfirmed(e.target.checked)}/>Tôi đã kiểm tra và muốn giữ nguyên toàn bộ nhóm Cần đối chiếu.</label>}
         <div className="entry-split"><label>Nhãn chung<input value={tag} onChange={e => setTag(e.target.value)}/></label><label>Ngày thêm<input type="date" value={date} onChange={e => setDate(e.target.value)}/></label></div>
       </>}
     </fieldset>
     {savedMessage && <p className="entry-status" role="status">{savedMessage}</p>}
     {error && <p role="alert" className="entry-error">{error}</p>}</div>
     <footer className="entry-footer">
-      {!!rows.length && !!(rows.length - ready) && <p className="entry-hint">{rows.length - ready} thẻ chưa đủ sẽ giữ trong bản nháp.</p>}
+      {!!rows.length && !!(rows.length - ready) && <p className="entry-hint">Sau khi lưu, {rows.length - ready} thẻ còn lại sẽ ở bản nháp.</p>}
       <button className="entry-secondary" onClick={() => save(false)} disabled={!ready || !validDestination}>{ready ? `Lưu ${ready} thẻ` : 'Lưu thẻ'}</button>
       <button className="entry-primary" disabled={!ready || !validDestination} onClick={() => save(true)}>Lưu và học ngay</button>
     </footer>

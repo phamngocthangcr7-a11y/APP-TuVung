@@ -116,3 +116,20 @@ test('lets the learner save into an existing or new study deck', () => {
   act(() => Simulate.click(button('Lưu 1 thẻ')));
   expect(save.mock.calls[1][2]).toEqual({ title: 'Bộ mới' });
 });
+
+
+test('accounts for every row once and lets a learner accept an individual meaning', () => {
+  const save = jest.fn();
+  act(() => root.render(<BatchImportModal isOpen onClose={() => {}} onBatchSave={save}/>));
+  setValue(host.querySelector('textarea'), 'preorder\nzzzzunknown\npractical: mặt trời\npractical: thực tế');
+  const filters = Object.fromEntries([...host.querySelectorAll('[data-group]')].map(item =>
+    [item.dataset.group, Number(item.querySelector('strong').textContent)]));
+  expect(filters).toEqual({ ready: 1, missing: 1, review: 1, duplicate: 1 });
+  act(() => Simulate.click(button('Cần đối chiếu 1')));
+  expect(host.querySelectorAll('.batch-preview details')).toHaveLength(1);
+  act(() => Simulate.click(button('Giữ nội dung dòng này')));
+  expect(button('Lưu 2 thẻ').disabled).toBe(false);
+  act(() => Simulate.click(button('Lưu 2 thẻ')));
+  expect(save.mock.calls[0][0].map(card => card.word)).toEqual(['preorder', 'practical']);
+  expect(save.mock.calls[0][0][1]).not.toHaveProperty('reviewAccepted');
+});
